@@ -117,8 +117,9 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
     if (it != NULL) { coraza_free_intervention(it); }
 
     // phase 3
-    char response_len[10];
-    sprintf(response_len, "%ld", stage->response->response_len);
+    // 10 bytes is not enough for the length of a body above 1 GB
+    char response_len[32];
+    snprintf(response_len, sizeof(response_len), "%lu", stage->response->response_len);
     if (stage->response->response_date != NULL) {
         coraza_add_response_header(transaction, "Date", 4, stage->response->response_date, (int)strlen(stage->response->response_date));
     }
