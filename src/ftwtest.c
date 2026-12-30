@@ -477,6 +477,11 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
         input->uri = strdup("/");
     }
 
+    // the engines get the address as a C string, it can't be NULL
+    if (input->dest_addr == NULL) {
+        input->dest_addr = strdup("127.0.0.1");
+    }
+
     if (input->stop_magic == 0) {
 
         size_t data_len = 0;
