@@ -457,6 +457,7 @@ yaml_item * parse_yaml (const char *file_name) {
     yaml_parser_set_input_file (&parser, fh);
 
     int yaml_done = 0;
+    int documents = 0;
     while (!yaml_done) {
         if (!yaml_parser_load (&parser, &document)) {
             fprintf (stderr, "Failed to load document in %s\n", file_name);
@@ -467,10 +468,20 @@ yaml_item * parse_yaml (const char *file_name) {
         yaml_done = (!yaml_document_get_root_node (&document));
 
         if (!yaml_done) {
-            parse_yaml_document (&document);
+            // only the first document is used: the root of a next one
+            // would be added to the first root as an item without name;
+            // the next ones are still loaded to see their syntax errors
+            if (documents == 0) {
+                parse_yaml_document (&document);
+            }
+            documents++;
         }
 
         yaml_document_delete (&document);
+    }
+
+    if (documents > 1) {
+        fprintf (stderr, "Warning: %d documents in a YAML file, only the first one is used\n", documents);
     }
 
     // Cleanup resources
