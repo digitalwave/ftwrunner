@@ -220,24 +220,29 @@ char * logContains(char * pattern, int negate) {
 
         if (rc > 0) {
             ovector = pcre2_get_ovector_pointer(match_data);
-            tstr = calloc(1, sizeof(char) * strlen(subject) + strlen(format_bgreen) + strlen(format_reset) + 1);
+            // offsets of the matched part of the subject;
+            // with \K the start can be behind the end
+            size_t mend   = (ovector[1] <= subject_len) ? ovector[1] : subject_len;
+            size_t mstart = (ovector[0] <= mend) ? ovector[0] : mend;
+            size_t flen   = strlen(format);
+            size_t rlen   = strlen(format_reset);
+            // the result is the subject itself with the two format strings
+            tstr = calloc(subject_len + flen + rlen + 1, sizeof(char));
             if (tstr == NULL) {
                 perror("Failed to allocate memory");
                 exit(EXIT_FAILURE);
             }
-            if (ovector[0] > 0) {
-                strncat(tstr, subject, ovector[0]);
-                strcat(tstr, format);
-            }
-            else {
-                strcat(tstr, format);
-            }
-            // colorized substring
-            strcat(tstr, pattern);
-            strcat(tstr, format_reset);
-            if (ovector[1] < strlen(subject)) {
-                strncat(tstr, subject + ovector[1], strlen(subject) - ovector[1]);
-            }
+            char * p = tstr;
+            memcpy(p, subject, mstart);
+            p += mstart;
+            memcpy(p, format, flen);
+            p += flen;
+            // colorized substring: the matched part, not the pattern
+            memcpy(p, subject + mstart, mend - mstart);
+            p += mend - mstart;
+            memcpy(p, format_reset, rlen);
+            p += rlen;
+            memcpy(p, subject + mend, subject_len - mend);
             i = loglines_count;
         }
         free(subject);
