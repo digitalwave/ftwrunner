@@ -61,7 +61,8 @@ int main(int argc, char **argv) {
 
     int  debug                = 0;
     int  verbose              = 0;
-    char c;
+    // getopt() returns int: with an unsigned char type the -1 is never seen
+    int  c;
     char *ftwconfig           = NULL;
     char *modsecurity_config  = NULL;
     char *ftwtest_root        = NULL;
