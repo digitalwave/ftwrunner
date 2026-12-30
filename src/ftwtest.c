@@ -841,10 +841,17 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
                                                 timeinfo = gmtime(&timeraw);
                                                 stage->response->response_date = calloc(40, sizeof(char));
                                                 strftime(stage->response->response_date, 40, "%a, %d %b %Y %H:%M:%S GMT", timeinfo);
-                                                if (strcmp(stage->input->uri, "/reflect") == 0) {
+                                                // there is nothing to reflect without request body
+                                                if (strcmp(stage->input->uri, "/reflect") == 0 && stage->input->data != NULL) {
+                                                    // the request can be sent without Content-Type header
+                                                    const char * ctype = (stage->input->content_type != NULL) ? stage->input->content_type : "text/plain";
                                                     stage->response->response_body = (unsigned char*)strdup(stage->input->data);
+                                                    stage->response->response_content_type = (unsigned char *)strdup(ctype);
+                                                    if (stage->response->response_body == NULL || stage->response->response_content_type == NULL) {
+                                                        puts("Memory allocation error");
+                                                        return NULL;
+                                                    }
                                                     stage->response->response_len = strlen((char*)stage->response->response_body);
-                                                    stage->response->response_content_type = (unsigned char *)strdup(stage->input->content_type);
                                                 }
                                             }
                                         }
