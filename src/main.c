@@ -248,7 +248,12 @@ strcpy(available_engines[engine_count++], "coraza");
     }
     // END read config, config options
 
+    // walkdir() extends the path in this buffer
     char rootdir[1024];
+    if (strlen(ftwtest_root) >= sizeof(rootdir)) {
+        fprintf(stderr, "Error: ftwtest_root is too long (max %zu characters)!\n", sizeof(rootdir) - 1);
+        return EXIT_FAILURE;
+    }
     strcpy(rootdir, ftwtest_root);
     walkdir(rootdir, &tests, &test_count);
 
