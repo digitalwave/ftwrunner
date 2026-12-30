@@ -312,6 +312,15 @@ ftw_output * ftwoutput_new(yaml_item * youtput) {
         }
         ytitem                = NULL;
     }
+    else {
+        // the engines and engine_runtest() read the log section without
+        // checking it, so it always exists; without a 'log' key it's empty
+        output->log           = calloc(1, sizeof(ftw_log));
+        if (output->log == NULL) {
+            ftwoutput_free(output);
+            return NULL;
+        }
+    }
     if (yaml_item_get_value_by_key(youtput, (const char *)"expect_error", &ytitem) == YAML_KEYSEARCH_FOUND) {
         output->expect_error  = yaml_item_value_as_bool(ytitem);
         ytitem                = NULL;
