@@ -470,16 +470,16 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
     }
 
     if (input->method == NULL) {
-        input->method = strdup("GET");
+        input->method = ftw_xstrdup("GET");
     }
 
     if (input->uri == NULL) {
-        input->uri = strdup("/");
+        input->uri = ftw_xstrdup("/");
     }
 
     // the engines get the address as a C string, it can't be NULL
     if (input->dest_addr == NULL) {
-        input->dest_addr = strdup("127.0.0.1");
+        input->dest_addr = ftw_xstrdup("127.0.0.1");
     }
 
     if (input->stop_magic == 0) {
