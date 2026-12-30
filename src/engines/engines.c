@@ -113,10 +113,48 @@ void logCbText(void *data, const void *msgorig) {
     return;
 }
 
+// copy 'len' bytes of 'src' to 'dst', the control characters (eg. ESC)
+// are replaced with \xHH: the log lines and the patterns come from the
+// tests, and they must not be able to send escape sequences to the terminal
+// 'dst' needs len * 4 bytes in the worst case
+// returns the number of written bytes
+static size_t escape_copy(char * dst, const char * src, size_t len) {
+    static const char hex[] = "0123456789abcdef";
+    size_t j = 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if ((c < 0x20 && c != '\t') || c == 0x7f) {
+            dst[j++] = '\\';
+            dst[j++] = 'x';
+            dst[j++] = hex[c >> 4];
+            dst[j++] = hex[c & 0x0f];
+        }
+        else {
+            dst[j++] = (char)c;
+        }
+    }
+    return j;
+}
+
+// returns a printable copy of 'str', see escape_copy()
+// the caller must free it
+char * logEscape(const char * str) {
+    size_t len = strlen(str);
+    char * escaped = calloc(len * 4 + 1, sizeof(char));
+    if (escaped == NULL) {
+        perror("Failed to allocate memory");
+        exit(EXIT_FAILURE);
+    }
+    escape_copy(escaped, str, len);
+    return escaped;
+}
+
 // dump the log to stdout
 void logCbDump() {
     for (int i = 0; i < loglines_count; i++) {
-        printf("LOG: %s\n", loglines[i]);
+        char * line = logEscape(loglines[i]);
+        printf("LOG: %s\n", line);
+        free(line);
     }
 }
 
@@ -159,7 +197,9 @@ int logContains(char * pattern, int negate, char ** result) {
     if (re == NULL) {
         PCRE2_UCHAR errbuf[256];
         pcre2_get_error_message(errornumber, errbuf, sizeof(errbuf));
-        printf("Invalid regular expression '%s' at offset %zu: %s\n", pattern, (size_t)erroroffset, (char *)errbuf);
+        char * epattern = logEscape(pattern);
+        printf("Invalid regular expression '%s' at offset %zu: %s\n", epattern, (size_t)erroroffset, (char *)errbuf);
+        free(epattern);
         return -1;
     }
 
@@ -236,30 +276,31 @@ int logContains(char * pattern, int negate, char ** result) {
             size_t mstart = (ovector[0] <= mend) ? ovector[0] : mend;
             size_t flen   = strlen(format);
             size_t rlen   = strlen(format_reset);
-            // the result is the subject itself with the two format strings
-            tstr = calloc(subject_len + flen + rlen + 1, sizeof(char));
+            // the result is the subject itself with the two format strings;
+            // an escaped character of the subject needs 4 bytes
+            tstr = calloc(subject_len * 4 + flen + rlen + 1, sizeof(char));
             if (tstr == NULL) {
                 perror("Failed to allocate memory");
                 exit(EXIT_FAILURE);
             }
             char * p = tstr;
-            memcpy(p, subject, mstart);
-            p += mstart;
+            p += escape_copy(p, subject, mstart);
             memcpy(p, format, flen);
             p += flen;
             // colorized substring: the matched part, not the pattern
-            memcpy(p, subject + mstart, mend - mstart);
-            p += mend - mstart;
+            p += escape_copy(p, subject + mstart, mend - mstart);
             memcpy(p, format_reset, rlen);
             p += rlen;
-            memcpy(p, subject + mend, subject_len - mend);
+            escape_copy(p, subject + mend, subject_len - mend);
             i = loglines_count;
         }
         else if (rc != PCRE2_ERROR_NOMATCH) {
             // eg. match limit exceeded: we don't know if the line matches
             PCRE2_UCHAR errbuf[256];
             pcre2_get_error_message(rc, errbuf, sizeof(errbuf));
-            printf("Matching of regular expression '%s' failed: %s\n", pattern, (char *)errbuf);
+            char * epattern = logEscape(pattern);
+            printf("Matching of regular expression '%s' failed: %s\n", epattern, (char *)errbuf);
+            free(epattern);
             match_failed = 1;
         }
         free(subject);

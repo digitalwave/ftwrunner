@@ -156,7 +156,9 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
         else {
             ret = FTW_TEST_FAIL;
             if (debug == 1) {
-                printf("Log no contains required pattern: '%s'\n", stage->output->log_contains);
+                char * epattern = logEscape(stage->output->log_contains);
+                printf("Log no contains required pattern: '%s'\n", epattern);
+                free(epattern);
             }
         }
     }
