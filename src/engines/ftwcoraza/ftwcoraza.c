@@ -72,6 +72,9 @@ void ftw_engine_cleanup_coraza(void * waf) {
 int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stage, int debug, int verbose) {
 
     int ret = FTW_TEST_FAIL;
+    // count of the passed and failed checks of the output section
+    int checks_passed = 0;
+    int checks_failed = 0;
 
     coraza_intervention_t *it;
     coraza_transaction_t transaction = 0;
@@ -145,16 +148,17 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
 
     //logCbDump();
     char * log = NULL;
-    if (stage->output->log_contains != NULL) {
+    // an empty string means "not set", as in engine_runtest()
+    if (stage->output->log_contains != NULL && strlen(stage->output->log_contains) > 0) {
         if (logContains(stage->output->log_contains, 0, &log) == 1) {
-            ret = FTW_TEST_PASS;
+            checks_passed++;
             if (debug == 1) {
                 printf("%s\n", log);
             }
             free(log);
         }
         else {
-            ret = FTW_TEST_FAIL;
+            checks_failed++;
             if (debug == 1) {
                 char * epattern = logEscape(stage->output->log_contains);
                 printf("Log no contains required pattern: '%s'\n", epattern);
@@ -162,13 +166,13 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
             }
         }
     }
-    if (stage->output->no_log_contains != NULL) {
+    if (stage->output->no_log_contains != NULL && strlen(stage->output->no_log_contains) > 0) {
         // an invalid pattern is a failure, not a missing log line
         if (logContains(stage->output->no_log_contains, 1, &log) == 0) {
-            ret = FTW_TEST_PASS;
+            checks_passed++;
         }
         else {
-            ret = FTW_TEST_FAIL;
+            checks_failed++;
             if (debug == 1 && log != NULL) {
                 printf("%s\n", log);
             }
@@ -180,14 +184,14 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
             char idsubj[50];
             sprintf(idsubj, "id \"%u\"", stage->output->log->expect_ids[i]);
             if (logContains(idsubj, 0, &log) == 1) {
-                ret = FTW_TEST_PASS;
+                checks_passed++;
                 if (debug == 1) {
                     printf("%s\n", log);
                 }
                 free(log);
             }
             else {
-                ret = FTW_TEST_FAIL;
+                checks_failed++;
                 if (debug == 1) {
                     printf("Log no contains required pattern: '%s'\n", idsubj);
                 }
@@ -199,16 +203,22 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
             char idsubj[50];
             sprintf(idsubj, "id \"%u\"", stage->output->log->no_expect_ids[i]);
             if (logContains(idsubj, 1, &log) == 0) {
-                ret = FTW_TEST_PASS;
+                checks_passed++;
             }
             else {
-                ret = FTW_TEST_FAIL;
+                checks_failed++;
                 if (debug == 1 && log != NULL) {
                     printf("%s\n", log);
                 }
                 free(log);
             }
         }
+    }
+
+    // the stage passes only if all checks passed: the result of a check
+    // must not overwrite the failure of an earlier one
+    if (checks_failed == 0 && checks_passed > 0) {
+        ret = FTW_TEST_PASS;
     }
 
     coraza_free_transaction(transaction);
