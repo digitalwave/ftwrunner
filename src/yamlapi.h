@@ -27,6 +27,11 @@
 #include <yaml.h>
 
 #define MAXDEPTH 32
+// max number of items in a file; aliases are expanded at every reference,
+// so a small file can describe a huge tree
+#define MAXITEMS 1000000
+// max size of the copied keys and scalar values of a file, in bytes
+#define MAXBYTES (64UL * 1024 * 1024)
 
 #define INDENT(d)                   \
     for (int i = 0; i < (d); i++) { \

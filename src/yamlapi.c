@@ -52,12 +52,32 @@ char yaml_node_types[][50] = {
 
 static yaml_item *itemstack[MAXDEPTH];
 static unsigned int itemstackptr = 0;
+static unsigned long itemcount = 0;
+static unsigned long bytecount = 0;
 static yaml_item *curritem = NULL;
 
 static int print_level = 0;
 
 // set if the last parse_yaml() call could not open or load the file
 static int parse_error = 0;
+
+// copy a key or a scalar value
+// the copied bytes are counted and limited too: an aliased scalar is
+// copied again at every reference
+static char * yaml_strdup (const char *str) {
+    size_t len = strlen (str) + 1;
+    if (len > MAXBYTES || bytecount > MAXBYTES - len) {
+        fputs ("Too much data in YAML file\n", stderr);
+        exit (1);
+    }
+    char *copy = strdup (str);
+    if (copy == NULL) {
+        fputs ("Couldn't copy string\n", stderr);
+        exit (1);
+    }
+    bytecount += len;
+    return copy;
+}
 
 // CREATE FUNCTIONS
 //
@@ -67,6 +87,11 @@ yaml_item * yaml_item_create (yaml_valtype_t type) {
     if (itemstackptr >= MAXDEPTH) {
         return NULL;
     }
+    if (itemcount >= MAXITEMS) {
+        fputs ("Too many items in YAML file\n", stderr);
+        return NULL;
+    }
+    itemcount++;
     yaml_item *item = calloc (sizeof (yaml_item), 1);
     if (item == NULL) {
         return NULL;
@@ -95,6 +120,10 @@ yaml_item_list * yaml_item_list_init (yaml_listtype_t type) {
 void yaml_item_list_add_item (yaml_item * yval, yaml_item * value) {
     yaml_item **tlist;
     tlist = realloc (yval->value.list->list, (yval->value.list->length + 1) * sizeof (yaml_item *));
+    if (tlist == NULL) {
+        fputs ("Couldn't extend list\n", stderr);
+        exit (1);
+    }
     tlist[yval->value.list->length++] = value;
     unsigned int length = yval->value.list->length;
     yval->value.list->list = tlist;
@@ -261,7 +290,7 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
                 fputs ("Couldn't create item\n", stderr);
                 exit (1);
             }
-            curritem->value.sval = strdup ((const char *) node->data.scalar.value);
+            curritem->value.sval = yaml_strdup ((const char *) node->data.scalar.value);
             curritem->style = node->data.scalar.style;
             break;
         case YAML_SEQUENCE_NODE:
@@ -323,14 +352,14 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
                         // set the key here
                         switch (next_node->type) {
                             case YAML_SCALAR_NODE:
-                                curritem->name = strdup ((const char *) next_node->data.scalar.value);
+                                curritem->name = yaml_strdup ((const char *) next_node->data.scalar.value);
                                 break;
                             case YAML_SEQUENCE_NODE:
                             case YAML_MAPPING_NODE:
                                 printf ("Unsupported key type: %s\n", yaml_item_types[next_node->type]);
                                 break;
                             default:
-                                curritem->name = strdup ("");
+                                curritem->name = yaml_strdup ("");
                         }
                     }
                     else {
@@ -343,7 +372,7 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
                         switch (next_node->type) {
                             case YAML_SCALAR_NODE:
                                 curritem->type = YAML_VALTYPE_STRING;
-                                curritem->value.sval = strdup ((const char *) next_node->data.scalar.value);
+                                curritem->value.sval = yaml_strdup ((const char *) next_node->data.scalar.value);
                                 curritem->style = next_node->data.scalar.style;
                                 if (itemstackptr > 1) {
                                     yaml_item *parent = itemstack[itemstackptr - 2];
@@ -365,7 +394,7 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
                                 parse_yaml_node (document, next_node);
                                 break;
                             default:
-                                curritem->name = strdup ("");
+                                curritem->name = yaml_strdup ("");
                                 break;
                         }
                     }
@@ -411,6 +440,8 @@ yaml_item * parse_yaml (const char *file_name) {
     }
 
     itemstackptr = 0;
+    itemcount = 0;
+    bytecount = 0;
     curritem = NULL;
     parse_error = 0;
 
