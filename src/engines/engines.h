@@ -85,6 +85,6 @@ void         logCbCleanup();
 void         logCbText(void *data, const void *msgorig);
 void         logCbDump();
 void         logCbClearLog();
-char       * logContains(char * pattern, int negate);
+int          logContains(char * pattern, int negate, char ** result);
 
 #endif

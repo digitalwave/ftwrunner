@@ -123,7 +123,12 @@ void logCbDump() {
 // search a patternin a log line
 // negate reverse the result and colorize with red the result
 // elsewhise colorize with green
-char * logContains(char * pattern, int negate) {
+// returns:
+//    1: found; *result is the colorized log line, the caller must free it
+//    0: not found
+//   -1: the pattern could not be compiled or the matching failed;
+//       this is not a "not found" result
+int logContains(char * pattern, int negate, char ** result) {
 
     pcre2_code          * re           = NULL;
     pcre2_match_data    * match_data;
@@ -149,8 +154,12 @@ char * logContains(char * pattern, int negate) {
         &erroroffset,
         NULL
     );
+    *result = NULL;
     if (re == NULL) {
-        return NULL;
+        PCRE2_UCHAR errbuf[256];
+        pcre2_get_error_message(errornumber, errbuf, sizeof(errbuf));
+        printf("Invalid regular expression '%s' at offset %zu: %s\n", pattern, (size_t)erroroffset, (char *)errbuf);
+        return -1;
     }
 
     rc = pcre2_jit_compile(re, PCRE2_JIT_COMPLETE);
@@ -190,15 +199,15 @@ char * logContains(char * pattern, int negate) {
         }
     }
 
+    int match_failed = 0;
+
     match_data = pcre2_match_data_create_from_pattern(re, NULL);
     if (match_data == NULL) {
-        if (re != NULL) {
-            pcre2_code_free(re);
-        }
-        re = NULL;
+        puts("Couldn't allocate PCRE2 match data");
+        match_failed = 1;
     }
 
-    for (int i = 0; i < loglines_count; i++) {
+    for (int i = 0; match_failed == 0 && i < loglines_count; i++) {
         size_t subject_len  = strlen(loglines[i]);
         // this hack needs because of the pcre2_match()
         // contains an "invalid read of size 16" Valgrind error
@@ -245,6 +254,13 @@ char * logContains(char * pattern, int negate) {
             memcpy(p, subject + mend, subject_len - mend);
             i = loglines_count;
         }
+        else if (rc != PCRE2_ERROR_NOMATCH) {
+            // eg. match limit exceeded: we don't know if the line matches
+            PCRE2_UCHAR errbuf[256];
+            pcre2_get_error_message(rc, errbuf, sizeof(errbuf));
+            printf("Matching of regular expression '%s' failed: %s\n", pattern, (char *)errbuf);
+            match_failed = 1;
+        }
         free(subject);
     }
 
@@ -261,7 +277,12 @@ char * logContains(char * pattern, int negate) {
         pcre2_jit_stack_free(jit_stack);
     }
 
-    return tstr;
+    if (match_failed != 0) {
+        free(tstr);
+        return -1;
+    }
+    *result = tstr;
+    return (tstr != NULL) ? 1 : 0;
 }
 
 /*

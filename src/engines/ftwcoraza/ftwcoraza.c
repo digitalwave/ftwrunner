@@ -145,8 +145,7 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
     //logCbDump();
     char * log = NULL;
     if (stage->output->log_contains != NULL) {
-        log = logContains(stage->output->log_contains, 0);
-        if (log != NULL) {
+        if (logContains(stage->output->log_contains, 0, &log) == 1) {
             ret = FTW_TEST_PASS;
             if (debug == 1) {
                 printf("%s\n", log);
@@ -161,13 +160,13 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
         }
     }
     if (stage->output->no_log_contains != NULL) {
-        log = logContains(stage->output->no_log_contains, 1);
-        if (log == NULL) {
+        // an invalid pattern is a failure, not a missing log line
+        if (logContains(stage->output->no_log_contains, 1, &log) == 0) {
             ret = FTW_TEST_PASS;
         }
         else {
             ret = FTW_TEST_FAIL;
-            if (debug == 1) {
+            if (debug == 1 && log != NULL) {
                 printf("%s\n", log);
             }
             free(log);
@@ -177,8 +176,7 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
         for(int i = 0; i < stage->output->log->expect_ids_len; i++) {
             char idsubj[50];
             sprintf(idsubj, "id \"%u\"", stage->output->log->expect_ids[i]);
-            log = logContains(idsubj, 0);
-            if (log != NULL) {
+            if (logContains(idsubj, 0, &log) == 1) {
                 ret = FTW_TEST_PASS;
                 if (debug == 1) {
                     printf("%s\n", log);
@@ -197,13 +195,12 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
         for(int i = 0; i < stage->output->log->no_expect_ids_len; i++) {
             char idsubj[50];
             sprintf(idsubj, "id \"%u\"", stage->output->log->no_expect_ids[i]);
-            log = logContains(idsubj, 1);
-            if (log == NULL) {
+            if (logContains(idsubj, 1, &log) == 0) {
                 ret = FTW_TEST_PASS;
             }
             else {
                 ret = FTW_TEST_FAIL;
-                if (debug == 1) {
+                if (debug == 1 && log != NULL) {
                     printf("%s\n", log);
                 }
                 free(log);
