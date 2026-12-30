@@ -118,9 +118,10 @@ strcpy(available_engines[engine_count++], "coraza");
                 verbose = 1;
                 break;
             case 'o':
-                overrides    = strdup(optarg); // cppcheck-suppress unreadVariable
+                overrides    = strdup(optarg);
+                break;
             case '?':
-                if (optopt == 'n' || optopt == 'm' || optopt == 'r' || optopt == 't' || optopt == 'f' || optopt == 'e') {
+                if (optopt == 'c' || optopt == 'o' || optopt == 'm' || optopt == 'r' || optopt == 't' || optopt == 'f' || optopt == 'e') {
                     fprintf (stderr, "Option -%c requires an argument.\n", optopt);
                 }
                 else if (isprint (optopt)) {
@@ -218,7 +219,8 @@ strcpy(available_engines[engine_count++], "coraza");
                 modsecurity_config = strdup(titem->value.sval);
             }
         }
-        if (yaml_item_get_value_by_key(yroot, (const char *)"test_whitelist", &titem) == YAML_KEYSEARCH_FOUND && titem->type == YAML_VALTYPE_LIST) {
+        // the whitelist of the overrides file (-o) replaces the one in the config
+        if (test_whitelist == NULL && yaml_item_get_value_by_key(yroot, (const char *)"test_whitelist", &titem) == YAML_KEYSEARCH_FOUND && titem->type == YAML_VALTYPE_LIST) {
             int i;
             test_whitelist = calloc(titem->value.list->length+1, sizeof(char *));
             if (test_whitelist == NULL) {
