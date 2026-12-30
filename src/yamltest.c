@@ -50,6 +50,9 @@ int main(int argc, char** argv) {
                 if (yaml_item_get_value_by_key(ymeta, (const char *)"enabled", &yenabled) != YAML_KEYSEARCH_FOUND) {
                     printf("Key not exists: enabled\n");
                 }
+                else if (yenabled->type != YAML_VALTYPE_STRING) {
+                    printf("enabled: not a scalar\n");
+                }
                 else {
                     printf("enabled: %s, %d\n", yenabled->value.sval, yaml_item_value_as_bool(yenabled));
                 }

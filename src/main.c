@@ -167,7 +167,12 @@ strcpy(available_engines[engine_count++], "coraza");
                         return EXIT_FAILURE;
                     }
                     for (i = 0; i < titem->value.list->length; i++) {
-                        test_whitelist[i] = strdup(titem->value.list->list[i]->value.sval);
+                        const yaml_item *witem = titem->value.list->list[i];
+                        if (witem->type != YAML_VALTYPE_STRING || witem->value.sval == NULL) {
+                            fprintf(stderr, "Error: test_whitelist items must be strings in %s!\n", overrides);
+                            return EXIT_FAILURE;
+                        }
+                        test_whitelist[i] = strdup(witem->value.sval);
                     }
                     qsort(test_whitelist, titem->value.list->length, sizeof(char *), walkcmp);
                     test_whitelist_count = titem->value.list->length;
@@ -220,7 +225,12 @@ strcpy(available_engines[engine_count++], "coraza");
                 return EXIT_FAILURE;
             }
             for (i = 0; i < titem->value.list->length; i++) {
-                test_whitelist[i] = strdup(titem->value.list->list[i]->value.sval);
+                const yaml_item *witem = titem->value.list->list[i];
+                if (witem->type != YAML_VALTYPE_STRING || witem->value.sval == NULL) {
+                    fprintf(stderr, "Error: test_whitelist items must be strings in %s!\n", ftwconfig);
+                    return EXIT_FAILURE;
+                }
+                test_whitelist[i] = strdup(witem->value.sval);
             }
             qsort(test_whitelist, titem->value.list->length, sizeof(char *), walkcmp);
             test_whitelist_count = titem->value.list->length;
@@ -271,7 +281,7 @@ strcpy(available_engines[engine_count++], "coraza");
                 }
                 ftwtestcollection * collection = ftwtestcollection_new(yrootsub, rule_test, rule_test_id);
                 if (collection == NULL) {
-                    fprintf(stderr, "Error parsing file %s! (Memory allocation error)\n", tests[i]);
+                    fprintf(stderr, "Error parsing file %s!\n", tests[i]);
                     exit(EXIT_FAILURE);
                 }
                 if (collection->meta.enabled) {
