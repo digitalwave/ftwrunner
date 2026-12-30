@@ -234,7 +234,7 @@ ftw_log * ftwoutputlog_new(yaml_item * ylog) {
             return NULL;
         }
         else {
-            log->expect_ids = calloc(ytitem->value.list->length, sizeof(unsigned int));
+            log->expect_ids = ftw_xcalloc(ytitem->value.list->length, sizeof(unsigned int));
             for(int si = 0; si < ytitem->value.list->length; si++) {
                 const char * sval = ftw_yaml_scalar(ytitem->value.list->list[si], "expect_ids");
                 if (sval == NULL) {
@@ -255,7 +255,7 @@ ftw_log * ftwoutputlog_new(yaml_item * ylog) {
             return NULL;
         }
         else {
-            log->no_expect_ids = calloc(ytitem->value.list->length, sizeof(unsigned int));
+            log->no_expect_ids = ftw_xcalloc(ytitem->value.list->length, sizeof(unsigned int));
             for(int si = 0; si < ytitem->value.list->length; si++) {
                 const char * sval = ftw_yaml_scalar(ytitem->value.list->list[si], "no_expect_ids");
                 if (sval == NULL) {
@@ -388,7 +388,7 @@ int ftwinput_headers_new(ftw_input * input, yaml_item * yheaders) {
         }
 
         input->headers_len++;
-        input->headers = realloc(input->headers, input->headers_len * sizeof(ftw_header *));
+        input->headers = ftw_xrealloc(input->headers, input->headers_len * sizeof(ftw_header *));
         input->headers[i] = header;
     }
     return 0;
@@ -503,7 +503,7 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
                 }
                 input->content_type = header->value;
 
-                input->headers = realloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
+                input->headers = ftw_xrealloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
                 input->headers[input->headers_len++] = header;
             }
         }
@@ -522,7 +522,7 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
             // and produce the encoded form
             char * unquoted_data = unquote(input->data);
             if (strcmp(unquoted_data, input->data) == 0) {
-                char *** parsed = malloc(sizeof(char**));
+                char *** parsed = ftw_xcalloc(1, sizeof(char**));
                 int parsed_len = 0;
                 // parse_qs produces a list of key-value pairs
                 // pair[0] is the key, pair[1] is the value
@@ -589,7 +589,7 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
                 }
                 sprintf(header->value, "%zu", data_len);
 
-                input->headers = realloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
+                input->headers = ftw_xrealloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
                 input->headers[input->headers_len++] = header;
             }
             ftw_header *header = calloc(1, sizeof(ftw_header));
@@ -609,7 +609,7 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
             }
             sprintf(header->value, "close");
 
-            input->headers = realloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
+            input->headers = ftw_xrealloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
             input->headers[input->headers_len++] = header;
         }
            
@@ -780,7 +780,7 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
                                                 }
                                             }
                                             test->stages_count++;
-                                            test->stages = realloc(test->stages, test->stages_count * sizeof(ftw_stage *));
+                                            test->stages = ftw_xrealloc(test->stages, test->stages_count * sizeof(ftw_stage *));
                                             test->stages[test->stages_count-1] = stage;
 
                                             // prepare the response based on the input
@@ -863,7 +863,7 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
                                     return NULL;
                                 }
                                 // FIXME: Add stages
-                                collection->tests = realloc(collection->tests, sizeof(ftwtest *) * (collection->test_count + 1));
+                                collection->tests = ftw_xrealloc(collection->tests, sizeof(ftwtest *) * (collection->test_count + 1));
                                 collection->tests[collection->test_count++] = test;
                             }
                         }

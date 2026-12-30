@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include "ftwtestutils.h"
+#include "ftwrunner.h"
 
 /*
  * Tools
@@ -125,23 +126,23 @@ void parse_qs(char * q, char **** parsed, int * parsed_count) {
         // find the first '='
         for (c = 0; c < tlen && token[c] != '='; c++);
 
-        (*parsed) = realloc((*parsed), sizeof(char**) * ((*parsed_count) + 1));
-        (*parsed)[*parsed_count] = malloc(sizeof(char*) * 2);
+        (*parsed) = ftw_xrealloc((*parsed), sizeof(char**) * ((*parsed_count) + 1));
+        (*parsed)[*parsed_count] = ftw_xcalloc(2, sizeof(char*));
         // set key and val if there is a '=' in the middle of the token
         if (c > 0 && c < tlen) {
-            (*parsed)[*parsed_count][0] = calloc(c+1, sizeof(char));
+            (*parsed)[*parsed_count][0] = ftw_xcalloc(c+1, sizeof(char));
             strncpy((*parsed)[*parsed_count][0], token, c);
-            (*parsed)[*parsed_count][1] = strdup(token + c + 1);
+            (*parsed)[*parsed_count][1] = ftw_xstrdup(token + c + 1);
         } else {
             // otherwise handle the spec cases
             if (c == 0) {
                 // eg. query string part is '=foo'
                 (*parsed)[*parsed_count][0] = NULL;
-                (*parsed)[*parsed_count][1] = strdup(token);
+                (*parsed)[*parsed_count][1] = ftw_xstrdup(token);
             }
             else {
                 // or query string part is 'foo=' or '===='
-                (*parsed)[*parsed_count][0] = strdup(token);
+                (*parsed)[*parsed_count][0] = ftw_xstrdup(token);
                 (*parsed)[*parsed_count][1] = NULL;
             }
         }

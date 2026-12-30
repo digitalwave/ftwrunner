@@ -20,6 +20,7 @@
 // structures and functions for the wrapper for WAF engines
 
 #include "engines.h"
+#include "../ftwrunner.h"
 #include <string.h>
 #include <pthread.h>
 #include <ctype.h>
@@ -588,18 +589,18 @@ int engine_runtest(ftw_engine * engine, int enabled, int listed, char * title, f
                 engine->cnt_passed++;
                 if (listed == 1) {
                     engine->cnt_passedwl++;
-                    engine->passed_wl_test_list = realloc(engine->passed_wl_test_list, sizeof(char *) * engine->cnt_passedwl);
-                    engine->passed_wl_test_list[engine->cnt_passedwl - 1] = strdup(title);
+                    engine->passed_wl_test_list = ftw_xrealloc(engine->passed_wl_test_list, sizeof(char *) * engine->cnt_passedwl);
+                    engine->passed_wl_test_list[engine->cnt_passedwl - 1] = ftw_xstrdup(title);
                 }
             }
             else if (res == FTW_TEST_FAIL && listed == 0) {
-                engine->failed_test_list = realloc(engine->failed_test_list, sizeof(char *) * (engine->cnt_failed + 1));
-                engine->failed_test_list[engine->cnt_failed] = strdup(title);
+                engine->failed_test_list = ftw_xrealloc(engine->failed_test_list, sizeof(char *) * (engine->cnt_failed + 1));
+                engine->failed_test_list[engine->cnt_failed] = ftw_xstrdup(title);
                 engine->cnt_failed++;
             }
             else if (res == FTW_TEST_FAIL && listed == 1) {
-                engine->failed_wl_test_list = realloc(engine->failed_wl_test_list, sizeof(char *) * (engine->cnt_failedwl + 1));
-                engine->failed_wl_test_list[engine->cnt_failedwl] = strdup(title);
+                engine->failed_wl_test_list = ftw_xrealloc(engine->failed_wl_test_list, sizeof(char *) * (engine->cnt_failedwl + 1));
+                engine->failed_wl_test_list[engine->cnt_failedwl] = ftw_xstrdup(title);
                 engine->cnt_failedwl++;
             }
         }

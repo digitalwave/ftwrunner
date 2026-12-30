@@ -23,6 +23,10 @@
 #ifndef _FTWRUNNER_H_
 #define _FTWRUNNER_H_
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
 #define PRGNAME "ftwrunner"
 #define FTWRUNNER_YAML "ftwrunner.yaml"
 
@@ -32,6 +36,36 @@
             p = NULL; \
         } \
     }
+// allocation functions which never return NULL: for the places where the
+// result is used right away and there is no way to continue without it
+
+static inline void * ftw_xrealloc(void * ptr, size_t size) {
+    void * tmp = realloc(ptr, size);
+    if (tmp == NULL && size != 0) {
+        perror("Failed to allocate memory");
+        exit(EXIT_FAILURE);
+    }
+    return tmp;
+}
+
+static inline void * ftw_xcalloc(size_t nmemb, size_t size) {
+    void * tmp = calloc(nmemb, size);
+    if (tmp == NULL && nmemb != 0 && size != 0) {
+        perror("Failed to allocate memory");
+        exit(EXIT_FAILURE);
+    }
+    return tmp;
+}
+
+static inline char * ftw_xstrdup(const char * str) {
+    char * tmp = strdup(str);
+    if (tmp == NULL) {
+        perror("Failed to allocate memory");
+        exit(EXIT_FAILURE);
+    }
+    return tmp;
+}
+
 #define FTW_FREE_STRINGLIST(p) { \
         if (p != NULL) { \
             int i = 0; \
