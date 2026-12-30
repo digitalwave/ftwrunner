@@ -553,7 +553,7 @@ int engine_runtest(ftw_engine * engine, int enabled, int listed, char * title, f
             fancy_print(title, FTW_TEST_SKIP, "'encoded_request' not implemented yet", listed);
             engine->cnt_skipped++;
         }
-        else if (input->raw_request != NULL && (input->raw_request) > 0) {
+        else if (input->raw_request != NULL && strlen(input->raw_request) > 0) {
             fancy_print(title, FTW_TEST_SKIP, "'raw_request' not implemented yet", listed);
             engine->cnt_skipped++;
         }
