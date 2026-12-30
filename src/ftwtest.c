@@ -751,7 +751,9 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
                                                 ytitem2      = NULL;
                                             }
                                             else {
-                                                printf("input not found\n");
+                                                // a stage can't be run without a request
+                                                printf("Key not exists: input\n");
+                                                return NULL;
                                             }
                                             if (yaml_item_get_value_by_key(ystage, (const char *)"output", &ytitem2) == YAML_KEYSEARCH_FOUND) {
                                                 stage->output = ftwoutput_new(ytitem2);
@@ -760,6 +762,22 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
                                                     return NULL;
                                                 }
                                                 ytitem2       = NULL;
+                                            }
+                                            else {
+                                                // no output section: use an empty one, then
+                                                // the stage is skipped with "No valid test output"
+                                                yaml_item_list ynolist;
+                                                yaml_item      ynooutput;
+                                                memset(&ynolist, 0, sizeof(ynolist));
+                                                memset(&ynooutput, 0, sizeof(ynooutput));
+                                                ynolist.type         = YAML_LISTTYPE_DICT;
+                                                ynooutput.type       = YAML_VALTYPE_DICT;
+                                                ynooutput.value.list = &ynolist;
+                                                stage->output = ftwoutput_new(&ynooutput);
+                                                if (stage->output == NULL) {
+                                                    puts("Memory allocation error");
+                                                    return NULL;
+                                                }
                                             }
                                             test->stages_count++;
                                             test->stages = realloc(test->stages, test->stages_count * sizeof(ftw_stage *));
