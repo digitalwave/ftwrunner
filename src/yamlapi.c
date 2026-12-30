@@ -229,7 +229,8 @@ int yaml_item_has_key (const yaml_item * yval, const char *key) {
         return YAML_KEYSEARCH_NOT_DICT;
     }
     for (int i = 0; i < yval->value.list->length; i++) {
-        if (strcmp (yval->value.list->list[i]->name, key) == 0) {
+        // an item has no name if its key is not a scalar
+        if (yval->value.list->list[i]->name != NULL && strcmp (yval->value.list->list[i]->name, key) == 0) {
             return YAML_KEYSEARCH_FOUND;
         }
     }
@@ -242,7 +243,8 @@ int yaml_item_get_value_by_key (yaml_item * yval, const char *key, yaml_item ** 
         return YAML_KEYSEARCH_NOT_DICT;
     }
     for (int i = 0; i < yval->value.list->length; i++) {
-        if (strcmp (yval->value.list->list[i]->name, key) == 0) {
+        // an item has no name if its key is not a scalar
+        if (yval->value.list->list[i]->name != NULL && strcmp (yval->value.list->list[i]->name, key) == 0) {
             *item = yval->value.list->list[i];
             return YAML_KEYSEARCH_FOUND;
         }
