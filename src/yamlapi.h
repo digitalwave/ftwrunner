@@ -84,6 +84,7 @@ typedef struct yaml_item_list_t {
 void       yaml_item_free (yaml_item * yval);
 void       yaml_item_list_free (yaml_item_list * ylist);
 yaml_item *parse_yaml (const char *file_name);
+int        parse_yaml_error (void);
 void       yaml_item_print (yaml_item * yval);
 void       yaml_item_list_print (yaml_item_list * ylist);
 int        yaml_item_has_key (const yaml_item * yval, const char *key);

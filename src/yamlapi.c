@@ -56,6 +56,9 @@ static yaml_item *curritem = NULL;
 
 static int print_level = 0;
 
+// set if the last parse_yaml() call could not open or load the file
+static int parse_error = 0;
+
 // CREATE FUNCTIONS
 //
 // Create item
@@ -409,10 +412,12 @@ yaml_item * parse_yaml (const char *file_name) {
 
     itemstackptr = 0;
     curritem = NULL;
+    parse_error = 0;
 
     // Handle the file
     if (fh == NULL) {
         fprintf(stderr, "Failed to open file: %s\n", file_name);
+        parse_error = 1;
         return NULL;
     }
 
@@ -422,6 +427,7 @@ yaml_item * parse_yaml (const char *file_name) {
     while (!yaml_done) {
         if (!yaml_parser_load (&parser, &document)) {
             fprintf (stderr, "Failed to load document in %s\n", file_name);
+            parse_error = 1;
             break;
         }
 
@@ -439,4 +445,11 @@ yaml_item * parse_yaml (const char *file_name) {
     fclose (fh);
 
     return curritem;
+}
+
+// returns 1 if the last parse_yaml() call failed to open or load the file;
+// an empty file is not an error, but parse_yaml() returns NULL for that too,
+// and a file with a syntax error can still give a partial tree
+int parse_yaml_error (void) {
+    return parse_error;
 }

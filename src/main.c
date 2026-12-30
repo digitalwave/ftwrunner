@@ -75,6 +75,7 @@ int main(int argc, char **argv) {
     char     **tests          = NULL;
     unsigned   test_count     = 0;
     unsigned   failed_count   = 0;
+    unsigned   error_count    = 0;
 
     yaml_item *yroot = NULL;
     const char * errormsg = NULL;
@@ -272,6 +273,7 @@ strcpy(available_engines[engine_count++], "coraza");
         }
         if (errormsg != NULL) {
             fprintf(stderr, "ftwrunner init error: %s\n", errormsg);
+            error_count++;
             for(int i = 0; i < test_count; i++) {
                 free(tests[i]);
             }
@@ -280,14 +282,29 @@ strcpy(available_engines[engine_count++], "coraza");
             qsort(tests, test_count, sizeof(char *), walkcmp);
             for(int i = 0; i < test_count; i++) {
                 yaml_item *yrootsub = parse_yaml(tests[i]);
-                if (yrootsub == NULL) {
+                if (parse_yaml_error() != 0) {
+                    // a test file which can't be loaded must not be skipped silently
                     fprintf(stderr, "Error: failed to parse YAML file: %s\n", tests[i]);
+                    error_count++;
+                    if (yrootsub != NULL) {
+                        yaml_item_free(yrootsub);
+                    }
+                    free(tests[i]);
+                    continue;
+                }
+                if (yrootsub == NULL) {
+                    fprintf(stderr, "Warning: empty YAML file: %s\n", tests[i]);
+                    free(tests[i]);
                     continue;
                 }
                 ftwtestcollection * collection = ftwtestcollection_new(yrootsub, rule_test, rule_test_id);
                 if (collection == NULL) {
+                    // count it and run the other files
                     fprintf(stderr, "Error parsing file %s!\n", tests[i]);
-                    exit(EXIT_FAILURE);
+                    error_count++;
+                    yaml_item_free(yrootsub);
+                    free(tests[i]);
+                    continue;
                 }
                 if (collection->meta.enabled) {
                     for(int t = 0; t < collection->test_count; t++) {
@@ -320,6 +337,7 @@ strcpy(available_engines[engine_count++], "coraza");
     }
     else {
         printf("No tests found!\n");
+        error_count++;
     }
 
     FTW_FREE_STRING(ftwconfig);
@@ -327,5 +345,10 @@ strcpy(available_engines[engine_count++], "coraza");
     FTW_FREE_STRING(ftwtest_root);
     FTW_FREE_STRING(ftwengine);
     FTW_FREE_STRINGLIST(test_whitelist);
-    return failed_count;
+    if (error_count > 0) {
+        fprintf(stderr, "Errors: %u\n", error_count);
+    }
+    // the exit status is only 8 bits wide: the count of failed tests
+    // would be truncated, eg. 256 failed tests would give 0
+    return (failed_count > 0 || error_count > 0) ? EXIT_FAILURE : EXIT_SUCCESS;
 }
