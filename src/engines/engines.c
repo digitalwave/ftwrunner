@@ -44,7 +44,7 @@
 char **loglines = NULL;
 static int loglines_count = 0;
 static int loglines_count_allocated = 0;
-static pthread_mutex_t lock;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 /*
  * Logger
@@ -87,26 +87,17 @@ void logCbText(void *data, const void *msgorig) {
     }
     pthread_mutex_lock(&lock);
     if (loglines_count == loglines_count_allocated) {
-        loglines_count_allocated++;
-
-        char ** loglines_tmp = realloc(loglines, sizeof(char*) * (loglines_count_allocated));
+        char ** loglines_tmp = realloc(loglines, sizeof(char*) * (loglines_count_allocated + 1));
         if (loglines_tmp == NULL) {
             perror("Failed to allocate memory");
-            for (size_t j = 0; j < loglines_count_allocated; j++) free(loglines[j]);
-            free(loglines);
             exit(EXIT_FAILURE);
         }
         loglines = loglines_tmp;
-        for(size_t j = loglines_count; j < loglines_count_allocated; j++) {
-
-            loglines[j] = NULL;
-        }
+        loglines_count_allocated++;
     }
 
-    size_t msglen = strlen(msg);
-    loglines[loglines_count] = calloc(1, msglen+1);
-    strncpy(loglines[loglines_count], msg, msglen);
-    free(msg);
+    // the copy itself is stored, logCbClearLog() frees it
+    loglines[loglines_count] = msg;
     loglines_count++;
     pthread_mutex_unlock(&lock);
 
