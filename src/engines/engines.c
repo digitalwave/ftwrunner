@@ -132,7 +132,8 @@ int logContains(char * pattern, int negate, char ** result) {
 
     pcre2_code          * re           = NULL;
     pcre2_match_data    * match_data;
-    pcre2_match_context * mcontext;
+    // stays NULL if JIT is not available, pcre2_match() accepts that
+    pcre2_match_context * mcontext     = NULL;
     pcre2_jit_stack     * jit_stack    = NULL;
     int                   errornumber;
     PCRE2_SIZE            erroroffset;
