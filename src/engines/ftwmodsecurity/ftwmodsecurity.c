@@ -82,11 +82,11 @@ int ftw_engine_runtest_msc(ftw_engine * engine, char * title, ftw_stage *stage, 
     if (verbose == 1) {
         printf("\033[35;46mVERBOSE\033[0m Connection data: source addr: 127.0.0.1, source port: 33333, dest addr: %s, dest port: %u\n", stage->input->dest_addr, stage->input->port);
     }
-    char version[10] = "1.1";
+    // the version is the part after the "HTTP/" prefix, whatever its length is
+    const char * version = "1.1";
     if (stage->input->version != NULL) {
         if (strlen(stage->input->version) > 5 && strncmp(stage->input->version, "HTTP/", 5) == 0) {
-            memset(version, 0, 10);
-            strncpy(version, stage->input->version + 5, strlen(stage->input->version) - 5);
+            version = stage->input->version + 5;
         }
     }
     msc_process_uri(transaction, stage->input->uri, stage->input->method, version);

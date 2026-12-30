@@ -82,14 +82,14 @@ int ftw_engine_runtest_coraza(ftw_engine * engine, char * title, ftw_stage *stag
 
     // phase 0
     coraza_process_connection(transaction, "127.0.0.1", 33333, stage->input->dest_addr, stage->input->port);
-    char version[10] = "1.1";
+    // the version is the part after the "HTTP/" prefix, whatever its length is
+    const char * version = "1.1";
     if (stage->input->version != NULL) {
         if (strlen(stage->input->version) > 5 && strncmp(stage->input->version, "HTTP/", 5) == 0) {
-            memset(version, 0, 10);
-            strncpy(version, stage->input->version + 5, strlen(stage->input->version) - 5);
+            version = stage->input->version + 5;
         }
     }
-    coraza_process_uri(transaction, stage->input->uri, stage->input->method, version);
+    coraza_process_uri(transaction, stage->input->uri, stage->input->method, (char *)version);
     it = coraza_intervention(transaction);
     if (it != NULL) { coraza_free_intervention(it); }
 
