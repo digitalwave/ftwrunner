@@ -1,4 +1,38 @@
-v1.0 - YYYY-MM-DD
+v2.0.0 - 2027-01-01
+-------------------
+
+Behaviour changes:
+
+  * The exit status is 0 or 1, not the number of failed tests; it's 1 too if
+    a test file is broken, the engine can't be initialized or there is no
+    test file
+  * A stage passes only if all of its output checks pass; before this, only
+    the last check counted, so tests which passed can fail now
+  * A regex which can't be compiled or matched is a failed check, not a
+    "no match"
+  * The Coraza engine uses the new libcoraza API, the supported versions are
+    1.4.0 and newer
+
+Other changes:
+
+  * Fixed memory errors on malformed test files: buffer overflows, type
+    confusion of YAML values, NULL pointer dereferences
+  * Limited the number of items and the copied bytes of a YAML file
+  * A broken test file doesn't stop the run, the other files still run
+  * An empty test file is skipped with a warning, it's not an error
+  * Only the first document of a YAML file is used
+  * Control characters of the log lines and patterns are escaped in the output
+  * Fixed the -o option
+  * The Coraza engine works again
+  * Added example config files for the Coraza engine
+
+v1.1 - 2025-03-20
+-----------------
+
+  * Improved README.md
+  * Small fixes in the source
+
+v1.0 - 2025-03-14
 -----------------
 
   * Completely rewritten the whole tool in pure C

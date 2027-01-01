@@ -34,7 +34,7 @@ To build the `ftwrunner`, you need:
 + a **C compiler**, I used **gcc**
 + **autotools**, **make**
 + of course, need the compiled and installed **libmodsecurity3**
-+ and/or **coraza** and **librcoraza**
++ and/or **coraza** and **libcoraza** - the supported versions are 1.4.0 and newer
 + **pcre2** - the **new** version
 + **libyaml**
 
@@ -44,8 +44,6 @@ You have to install them on Debian with this command:
 sudo apt install gcc make autotools libpcre2-dev libpcre2-8-0 libyaml-dev
 ```
 and - as I wrote above - an installed libmodsecurity3 and/or libcoraza.
-
-(Note: unfortunately libcoraza is a very beta status at the moment and it does not work.)
 
 *Note: Debian 10 and Debian 11 contain the libmodsecurity3 package, but since it has been released, there are many modifications in the code, so I **strongly suggest** that you get a clone with git and compile it for yourself. Optionally, you can use our Debian repository: [https://modsecurity.digitalwave.hu](https://modsecurity.digitalwave.hu)*
 
@@ -64,7 +62,7 @@ At the and of `./configure` you will get a report:
 ```
 ----------------------------------------------------------------------
 
- ftwrunner Version 1.0 configuration:
+ ftwrunner Version 2.0.0 configuration:
 
  OS Type        Linux
  Prefix         /usr/local
