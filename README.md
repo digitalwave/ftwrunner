@@ -273,7 +273,18 @@ It can help you if you run a whole set of tests (actually there's more than 2000
 Return value
 ------------
 
-When `ftwrunner` terminates, the return value will be 0 if there isn't any error or failed test. If the error occurred while running (eg. your config file is not found or can't open the debug.log, ...), the return value will be different from 0 (usually 1). If there were one or more failed tests, the return value will be greater than 0, it will be the number of failed tests. See the example above:
+When `ftwrunner` terminates, the return value is 0 or 1. It is 0 if there wasn't any error or failed test; skipped tests, disabled test files and failed tests listed in `test_whitelist` don't change that. It is 1 if
+
+* one or more tests failed (the number of them is in the summary),
+* a test file could not be loaded, or its content is not valid (the other files still run, and the number of these errors is printed at the end),
+* the engine could not be initialized, eg. the rules can't be loaded,
+* there is no test file under `ftwtest_root`,
+* the config file or the `-o` file is not found or not valid, or `modsecurity_config` or `ftwtest_root` is not set,
+* an option is unknown or has no argument, or the engine is not available.
+
+Note, that if there are test files but none of the tests match `-r` or `-t`, the return value is 0, and `TOTAL` is 0 in the summary. An empty test file gives only a warning. A test without `test_id`, and a file where `enabled` is not a plain boolean (eg. it's quoted) are left out without a message. These don't change the return value.
+
+See the example below:
 
 ```
 $ src/ftwrunner -e modsecurity -c ftwrunner.yaml -r 944110
@@ -295,7 +306,7 @@ FAILED TESTS:
 944110-11, 944110-12, 944110-15, 944110-16
 ===============================
 $ echo $?
-4
+1
 ```
 
 Use `ftwrunner` with Valgrind

@@ -20,6 +20,7 @@
 // structures and functions for the wrapper for WAF engines
 
 #include "engines.h"
+#include "../ftwrunner.h"
 #include <string.h>
 #include <pthread.h>
 #include <ctype.h>
@@ -44,7 +45,7 @@
 char **loglines = NULL;
 static int loglines_count = 0;
 static int loglines_count_allocated = 0;
-static pthread_mutex_t lock;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 /*
  * Logger
@@ -87,47 +88,82 @@ void logCbText(void *data, const void *msgorig) {
     }
     pthread_mutex_lock(&lock);
     if (loglines_count == loglines_count_allocated) {
-        loglines_count_allocated++;
-
-        char ** loglines_tmp = realloc(loglines, sizeof(char*) * (loglines_count_allocated));
+        char ** loglines_tmp = realloc(loglines, sizeof(char*) * (loglines_count_allocated + 1));
         if (loglines_tmp == NULL) {
             perror("Failed to allocate memory");
-            for (size_t j = 0; j < loglines_count_allocated; j++) free(loglines[j]);
-            free(loglines);
             exit(EXIT_FAILURE);
         }
         loglines = loglines_tmp;
-        for(size_t j = loglines_count; j < loglines_count_allocated; j++) {
-
-            loglines[j] = NULL;
-        }
+        loglines_count_allocated++;
     }
 
-    size_t msglen = strlen(msg);
-    loglines[loglines_count] = calloc(1, msglen+1);
-    strncpy(loglines[loglines_count], msg, msglen);
-    free(msg);
+    // the copy itself is stored, logCbClearLog() frees it
+    loglines[loglines_count] = msg;
     loglines_count++;
     pthread_mutex_unlock(&lock);
 
     return;
 }
 
+// copy 'len' bytes of 'src' to 'dst', the control characters (eg. ESC)
+// are replaced with \xHH: the log lines and the patterns come from the
+// tests, and they must not be able to send escape sequences to the terminal
+// 'dst' needs len * 4 bytes in the worst case
+// returns the number of written bytes
+static size_t escape_copy(char * dst, const char * src, size_t len) {
+    static const char hex[] = "0123456789abcdef";
+    size_t j = 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if ((c < 0x20 && c != '\t') || c == 0x7f) {
+            dst[j++] = '\\';
+            dst[j++] = 'x';
+            dst[j++] = hex[c >> 4];
+            dst[j++] = hex[c & 0x0f];
+        }
+        else {
+            dst[j++] = (char)c;
+        }
+    }
+    return j;
+}
+
+// returns a printable copy of 'str', see escape_copy()
+// the caller must free it
+char * logEscape(const char * str) {
+    size_t len = strlen(str);
+    char * escaped = calloc(len * 4 + 1, sizeof(char));
+    if (escaped == NULL) {
+        perror("Failed to allocate memory");
+        exit(EXIT_FAILURE);
+    }
+    escape_copy(escaped, str, len);
+    return escaped;
+}
+
 // dump the log to stdout
 void logCbDump() {
     for (int i = 0; i < loglines_count; i++) {
-        printf("LOG: %s\n", loglines[i]);
+        char * line = logEscape(loglines[i]);
+        printf("LOG: %s\n", line);
+        free(line);
     }
 }
 
 // search a patternin a log line
 // negate reverse the result and colorize with red the result
 // elsewhise colorize with green
-char * logContains(char * pattern, int negate) {
+// returns:
+//    1: found; *result is the colorized log line, the caller must free it
+//    0: not found
+//   -1: the pattern could not be compiled or the matching failed;
+//       this is not a "not found" result
+int logContains(char * pattern, int negate, char ** result) {
 
     pcre2_code          * re           = NULL;
     pcre2_match_data    * match_data;
-    pcre2_match_context * mcontext;
+    // stays NULL if JIT is not available, pcre2_match() accepts that
+    pcre2_match_context * mcontext     = NULL;
     pcre2_jit_stack     * jit_stack    = NULL;
     int                   errornumber;
     PCRE2_SIZE            erroroffset;
@@ -149,8 +185,14 @@ char * logContains(char * pattern, int negate) {
         &erroroffset,
         NULL
     );
+    *result = NULL;
     if (re == NULL) {
-        return NULL;
+        PCRE2_UCHAR errbuf[256];
+        pcre2_get_error_message(errornumber, errbuf, sizeof(errbuf));
+        char * epattern = logEscape(pattern);
+        printf("Invalid regular expression '%s' at offset %zu: %s\n", epattern, (size_t)erroroffset, (char *)errbuf);
+        free(epattern);
+        return -1;
     }
 
     rc = pcre2_jit_compile(re, PCRE2_JIT_COMPLETE);
@@ -190,15 +232,15 @@ char * logContains(char * pattern, int negate) {
         }
     }
 
+    int match_failed = 0;
+
     match_data = pcre2_match_data_create_from_pattern(re, NULL);
     if (match_data == NULL) {
-        if (re != NULL) {
-            pcre2_code_free(re);
-        }
-        re = NULL;
+        puts("Couldn't allocate PCRE2 match data");
+        match_failed = 1;
     }
 
-    for (int i = 0; i < loglines_count; i++) {
+    for (int i = 0; match_failed == 0 && i < loglines_count; i++) {
         size_t subject_len  = strlen(loglines[i]);
         // this hack needs because of the pcre2_match()
         // contains an "invalid read of size 16" Valgrind error
@@ -220,25 +262,38 @@ char * logContains(char * pattern, int negate) {
 
         if (rc > 0) {
             ovector = pcre2_get_ovector_pointer(match_data);
-            tstr = calloc(1, sizeof(char) * strlen(subject) + strlen(format_bgreen) + strlen(format_reset) + 1);
+            // offsets of the matched part of the subject;
+            // with \K the start can be behind the end
+            size_t mend   = (ovector[1] <= subject_len) ? ovector[1] : subject_len;
+            size_t mstart = (ovector[0] <= mend) ? ovector[0] : mend;
+            size_t flen   = strlen(format);
+            size_t rlen   = strlen(format_reset);
+            // the result is the subject itself with the two format strings;
+            // an escaped character of the subject needs 4 bytes
+            tstr = calloc(subject_len * 4 + flen + rlen + 1, sizeof(char));
             if (tstr == NULL) {
                 perror("Failed to allocate memory");
                 exit(EXIT_FAILURE);
             }
-            if (ovector[0] > 0) {
-                strncat(tstr, subject, ovector[0]);
-                strcat(tstr, format);
-            }
-            else {
-                strcat(tstr, format);
-            }
-            // colorized substring
-            strcat(tstr, pattern);
-            strcat(tstr, format_reset);
-            if (ovector[1] < strlen(subject)) {
-                strncat(tstr, subject + ovector[1], strlen(subject) - ovector[1]);
-            }
+            char * p = tstr;
+            p += escape_copy(p, subject, mstart);
+            memcpy(p, format, flen);
+            p += flen;
+            // colorized substring: the matched part, not the pattern
+            p += escape_copy(p, subject + mstart, mend - mstart);
+            memcpy(p, format_reset, rlen);
+            p += rlen;
+            escape_copy(p, subject + mend, subject_len - mend);
             i = loglines_count;
+        }
+        else if (rc != PCRE2_ERROR_NOMATCH) {
+            // eg. match limit exceeded: we don't know if the line matches
+            PCRE2_UCHAR errbuf[256];
+            pcre2_get_error_message(rc, errbuf, sizeof(errbuf));
+            char * epattern = logEscape(pattern);
+            printf("Matching of regular expression '%s' failed: %s\n", epattern, (char *)errbuf);
+            free(epattern);
+            match_failed = 1;
         }
         free(subject);
     }
@@ -256,7 +311,12 @@ char * logContains(char * pattern, int negate) {
         pcre2_jit_stack_free(jit_stack);
     }
 
-    return tstr;
+    if (match_failed != 0) {
+        free(tstr);
+        return -1;
+    }
+    *result = tstr;
+    return (tstr != NULL) ? 1 : 0;
 }
 
 /*
@@ -493,7 +553,7 @@ int engine_runtest(ftw_engine * engine, int enabled, int listed, char * title, f
             fancy_print(title, FTW_TEST_SKIP, "'encoded_request' not implemented yet", listed);
             engine->cnt_skipped++;
         }
-        else if (input->raw_request != NULL && (input->raw_request) > 0) {
+        else if (input->raw_request != NULL && strlen(input->raw_request) > 0) {
             fancy_print(title, FTW_TEST_SKIP, "'raw_request' not implemented yet", listed);
             engine->cnt_skipped++;
         }
@@ -529,18 +589,18 @@ int engine_runtest(ftw_engine * engine, int enabled, int listed, char * title, f
                 engine->cnt_passed++;
                 if (listed == 1) {
                     engine->cnt_passedwl++;
-                    engine->passed_wl_test_list = realloc(engine->passed_wl_test_list, sizeof(char *) * engine->cnt_passedwl);
-                    engine->passed_wl_test_list[engine->cnt_passedwl - 1] = strdup(title);
+                    engine->passed_wl_test_list = ftw_xrealloc(engine->passed_wl_test_list, sizeof(char *) * engine->cnt_passedwl);
+                    engine->passed_wl_test_list[engine->cnt_passedwl - 1] = ftw_xstrdup(title);
                 }
             }
             else if (res == FTW_TEST_FAIL && listed == 0) {
-                engine->failed_test_list = realloc(engine->failed_test_list, sizeof(char *) * (engine->cnt_failed + 1));
-                engine->failed_test_list[engine->cnt_failed] = strdup(title);
+                engine->failed_test_list = ftw_xrealloc(engine->failed_test_list, sizeof(char *) * (engine->cnt_failed + 1));
+                engine->failed_test_list[engine->cnt_failed] = ftw_xstrdup(title);
                 engine->cnt_failed++;
             }
             else if (res == FTW_TEST_FAIL && listed == 1) {
-                engine->failed_wl_test_list = realloc(engine->failed_wl_test_list, sizeof(char *) * (engine->cnt_failedwl + 1));
-                engine->failed_wl_test_list[engine->cnt_failedwl] = strdup(title);
+                engine->failed_wl_test_list = ftw_xrealloc(engine->failed_wl_test_list, sizeof(char *) * (engine->cnt_failedwl + 1));
+                engine->failed_wl_test_list[engine->cnt_failedwl] = ftw_xstrdup(title);
                 engine->cnt_failedwl++;
             }
         }

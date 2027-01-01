@@ -71,6 +71,39 @@ static const char response_404[] = ""
     "</html>\n"
     "\n";
 
+// returns the scalar value of a yaml item
+// if the item is not a scalar (list, dictionary), the 'value' union
+// holds a list pointer, so it must not be used as a string;
+// in this case the function reports the key and returns NULL
+static const char * ftw_yaml_scalar(const yaml_item * item, const char * key) {
+    if (item->type != YAML_VALTYPE_STRING || item->value.sval == NULL) {
+        printf("Invalid value of '%s': scalar expected\n", key);
+        return NULL;
+    }
+    return item->value.sval;
+}
+
+// copy the scalar value of 'key' in 'parent' to *dst
+// returns 0 if the key does not exist or the value was copied,
+// -1 if the value is not a scalar or there is no memory
+static int ftw_yaml_get_string(yaml_item * parent, const char * key, char ** dst) {
+    yaml_item * item = NULL;
+    if (yaml_item_get_value_by_key(parent, key, &item) != YAML_KEYSEARCH_FOUND) {
+        return 0;
+    }
+    const char * sval = ftw_yaml_scalar(item, key);
+    if (sval == NULL) {
+        return -1;
+    }
+    char * copy = strdup(sval);
+    if (copy == NULL) {
+        return -1;
+    }
+    free(*dst);
+    *dst = copy;
+    return 0;
+}
+
 // free the input section of a stage
 void ftwinput_free(ftw_input *input) {
     // free the headers
@@ -171,9 +204,9 @@ void ftwtestcollection_free(ftwtestcollection * collection) {
 }
 
 #define FTWOUTPUT_VAR(v) { \
-    if (yaml_item_get_value_by_key(youtput, (const char *)#v, &ytitem) == YAML_KEYSEARCH_FOUND) { \
-        output->v = strdup(ytitem->value.sval); \
-        ytitem = NULL; \
+    if (ftw_yaml_get_string(youtput, (const char *)#v, &output->v) != 0) { \
+        ftwoutput_free(output); \
+        return NULL; \
     } \
     }
 
@@ -201,9 +234,15 @@ ftw_log * ftwoutputlog_new(yaml_item * ylog) {
             return NULL;
         }
         else {
-            log->expect_ids = calloc(ytitem->value.list->length, sizeof(unsigned int));
+            log->expect_ids = ftw_xcalloc(ytitem->value.list->length, sizeof(unsigned int));
             for(int si = 0; si < ytitem->value.list->length; si++) {
-                log->expect_ids[si] = atoi(ytitem->value.list->list[si]->value.sval);
+                const char * sval = ftw_yaml_scalar(ytitem->value.list->list[si], "expect_ids");
+                if (sval == NULL) {
+                    free(log->expect_ids);
+                    free(log);
+                    return NULL;
+                }
+                log->expect_ids[si] = atoi(sval);
                 log->expect_ids_len++;
             }
         }
@@ -216,9 +255,16 @@ ftw_log * ftwoutputlog_new(yaml_item * ylog) {
             return NULL;
         }
         else {
-            log->no_expect_ids = calloc(ytitem->value.list->length, sizeof(unsigned int));
+            log->no_expect_ids = ftw_xcalloc(ytitem->value.list->length, sizeof(unsigned int));
             for(int si = 0; si < ytitem->value.list->length; si++) {
-                log->no_expect_ids[si] = atoi(ytitem->value.list->list[si]->value.sval);
+                const char * sval = ftw_yaml_scalar(ytitem->value.list->list[si], "no_expect_ids");
+                if (sval == NULL) {
+                    free(log->expect_ids);
+                    free(log->no_expect_ids);
+                    free(log);
+                    return NULL;
+                }
+                log->no_expect_ids[si] = atoi(sval);
                 log->no_expect_ids_len++;
             }
         }
@@ -236,69 +282,100 @@ ftw_output * ftwoutput_new(yaml_item * youtput) {
         return NULL;
     }
 
+    // set every field first: ftwoutput_free() can be used after this
     output->status            = 0;
-    if(yaml_item_get_value_by_key(youtput, (const char *)"status", &ytitem) == YAML_KEYSEARCH_FOUND) {
-        output->status        = atoi(ytitem->value.sval);
-        ytitem                = NULL;
-    }
     output->response_contains = NULL;
-    if(yaml_item_get_value_by_key(youtput, (const char *)"response_contains", &ytitem) == YAML_KEYSEARCH_FOUND) {
-        output->response_contains = strdup(ytitem->value.sval);
-        ytitem                    = NULL;
-    }
     output->log_contains      = NULL;
-    if(yaml_item_get_value_by_key(youtput, (const char *)"log_contains", &ytitem) == YAML_KEYSEARCH_FOUND) {
-        output->log_contains  = strdup(ytitem->value.sval);
+    output->no_log_contains   = NULL;
+    output->log               = NULL;
+    output->expect_error      = FALSE;
+    output->retry_once        = 0;
+    output->isolated          = 0;
+
+    if(yaml_item_get_value_by_key(youtput, (const char *)"status", &ytitem) == YAML_KEYSEARCH_FOUND) {
+        const char * sval     = ftw_yaml_scalar(ytitem, "status");
+        if (sval == NULL) {
+            ftwoutput_free(output);
+            return NULL;
+        }
+        output->status        = atoi(sval);
         ytitem                = NULL;
     }
-    output->no_log_contains   = NULL;
-    if(yaml_item_get_value_by_key(youtput, (const char *)"no_log_contains", &ytitem) == YAML_KEYSEARCH_FOUND) {
-        output->no_log_contains  = strdup(ytitem->value.sval);
-        ytitem                   = NULL;
-    }
-    output->log               = NULL;
+    FTWOUTPUT_VAR(response_contains);
+    FTWOUTPUT_VAR(log_contains);
+    FTWOUTPUT_VAR(no_log_contains);
     if(yaml_item_get_value_by_key(youtput, (const char *)"log", &ytitem) == YAML_KEYSEARCH_FOUND) {
         output->log           = ftwoutputlog_new(ytitem);
         if (output->log == NULL) {
-            free(output->response_contains);
-            free(output->log_contains);
-            free(output->no_log_contains);
-            free(output);
+            ftwoutput_free(output);
             return NULL;
         }
         ytitem                = NULL;
     }
-    output->expect_error      = FALSE;
+    else {
+        // the engines and engine_runtest() read the log section without
+        // checking it, so it always exists; without a 'log' key it's empty
+        output->log           = calloc(1, sizeof(ftw_log));
+        if (output->log == NULL) {
+            ftwoutput_free(output);
+            return NULL;
+        }
+    }
     if (yaml_item_get_value_by_key(youtput, (const char *)"expect_error", &ytitem) == YAML_KEYSEARCH_FOUND) {
         output->expect_error  = yaml_item_value_as_bool(ytitem);
         ytitem                = NULL;
     }
-    output->retry_once        = 0;
-    output->isolated          = 0;
-
-    FTWOUTPUT_VAR(response_contains);
-    FTWOUTPUT_VAR(log_contains);
-    FTWOUTPUT_VAR(no_log_contains);
 
     return output;
 }
 
 // create a header list for input section of a stage
-void ftwinput_headers_new(ftw_input * input, yaml_item * yheaders) {
+// returns 0 on success, -1 if 'headers' is not a dictionary of scalars
+// or there is no memory
+int ftwinput_headers_new(ftw_input * input, yaml_item * yheaders) {
+
+    // 'headers:' without a value is an empty scalar: there are no headers
+    if (yheaders->type == YAML_VALTYPE_STRING && yheaders->value.sval != NULL && strlen(yheaders->value.sval) == 0) {
+        return 0;
+    }
+    // only a dictionary has a list of named items
+    if (yheaders->type != YAML_VALTYPE_DICT) {
+        printf("headers is not a dictionary\n");
+        return -1;
+    }
 
     input->headers = calloc(1, sizeof(ftw_header *));
     input->headers_len = 0;
+    if (input->headers == NULL) {
+        return -1;
+    }
     for(int i = 0; i < yheaders->value.list->length; i++) {
 
         const yaml_item * yheader = yheaders->value.list->list[i];
+        if (yheader->name == NULL) {
+            printf("Invalid header: name expected\n");
+            return -1;
+        }
+        // the name of the header comes from the test, it's not printed
+        const char * hvalue = ftw_yaml_scalar(yheader, "headers");
+        if (hvalue == NULL) {
+            return -1;
+        }
+
         ftw_header *header = calloc(1, sizeof(ftw_header));
 
         if (header == NULL) {
-            return;
+            return -1;
         }
 
         header->name = strdup(yheader->name);
-        header->value = strdup(yheader->value.sval);
+        header->value = strdup(hvalue);
+        if (header->name == NULL || header->value == NULL) {
+            free(header->name);
+            free(header->value);
+            free(header);
+            return -1;
+        }
 
         // collect some headers; these are necessary to run the tests,
         // if the stop_magic is TRUE
@@ -311,15 +388,16 @@ void ftwinput_headers_new(ftw_input * input, yaml_item * yheaders) {
         }
 
         input->headers_len++;
-        input->headers = realloc(input->headers, input->headers_len * sizeof(ftw_header *));
+        input->headers = ftw_xrealloc(input->headers, input->headers_len * sizeof(ftw_header *));
         input->headers[i] = header;
     }
+    return 0;
 }
 
 #define FTWINPUT_VAR(v) { \
-    if (yaml_item_get_value_by_key(yinput, (const char *)#v, &ytitem) == YAML_KEYSEARCH_FOUND) { \
-        input->v = strdup(ytitem->value.sval); \
-        ytitem = NULL; \
+    if (ftw_yaml_get_string(yinput, (const char *)#v, &input->v) != 0) { \
+        ftwinput_free(input); \
+        return NULL; \
     } \
     }
 
@@ -355,7 +433,12 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
 
     FTWINPUT_VAR(dest_addr);
     if (yaml_item_get_value_by_key(yinput, (const char *)"port", &ytitem) == YAML_KEYSEARCH_FOUND) {
-        input->port = atoi(ytitem->value.sval);
+        const char * sval = ftw_yaml_scalar(ytitem, "port");
+        if (sval == NULL) {
+            ftwinput_free(input);
+            return NULL;
+        }
+        input->port = atoi(sval);
         ytitem = NULL;
     }
     FTWINPUT_VAR(method);
@@ -379,19 +462,24 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
     FTWINPUT_VAR(raw_request);
 
     if (yaml_item_get_value_by_key(yinput, (const char *)"headers", &ytitem) == YAML_KEYSEARCH_FOUND) {
-        ftwinput_headers_new(input, ytitem);
-        if (input->headers == NULL) {
+        if (ftwinput_headers_new(input, ytitem) != 0) {
+            ftwinput_free(input);
             return NULL;
         }
         ytitem = NULL;
     }
 
     if (input->method == NULL) {
-        input->method = strdup("GET");
+        input->method = ftw_xstrdup("GET");
     }
 
     if (input->uri == NULL) {
-        input->uri = strdup("/");
+        input->uri = ftw_xstrdup("/");
+    }
+
+    // the engines get the address as a C string, it can't be NULL
+    if (input->dest_addr == NULL) {
+        input->dest_addr = ftw_xstrdup("127.0.0.1");
     }
 
     if (input->stop_magic == 0) {
@@ -420,7 +508,7 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
                 }
                 input->content_type = header->value;
 
-                input->headers = realloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
+                input->headers = ftw_xrealloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
                 input->headers[input->headers_len++] = header;
             }
         }
@@ -439,7 +527,7 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
             // and produce the encoded form
             char * unquoted_data = unquote(input->data);
             if (strcmp(unquoted_data, input->data) == 0) {
-                char *** parsed = malloc(sizeof(char**));
+                char *** parsed = ftw_xcalloc(1, sizeof(char**));
                 int parsed_len = 0;
                 // parse_qs produces a list of key-value pairs
                 // pair[0] is the key, pair[1] is the value
@@ -506,7 +594,7 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
                 }
                 sprintf(header->value, "%zu", data_len);
 
-                input->headers = realloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
+                input->headers = ftw_xrealloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
                 input->headers[input->headers_len++] = header;
             }
             ftw_header *header = calloc(1, sizeof(ftw_header));
@@ -526,7 +614,7 @@ ftw_input * ftwinput_new(yaml_item * yinput) {
             }
             sprintf(header->value, "close");
 
-            input->headers = realloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
+            input->headers = ftw_xrealloc(input->headers, (input->headers_len+1) * sizeof(ftw_header *));
             input->headers[input->headers_len++] = header;
         }
            
@@ -591,7 +679,12 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
             return NULL;
         }
         else {
-            collection->rule_id = atol(ytitem1->value.sval);
+            const char * sval = ftw_yaml_scalar(ytitem1, "rule_id");
+            if (sval == NULL) {
+                ftwtestcollection_free(collection);
+                return NULL;
+            }
+            collection->rule_id = atol(sval);
         }
 
         if (yaml_item_get_value_by_key(yroot, (const char *)"tests", &ytests) != YAML_KEYSEARCH_FOUND) {
@@ -621,7 +714,13 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
                     test->stages  = NULL;
                     test->stages_count = 0;
                     if (yaml_item_get_value_by_key(ytest, (const char *)"test_id", &ytitem1) == YAML_KEYSEARCH_FOUND) {
-                        test->test_id = atoi(ytitem1->value.sval);
+                        const char * sval = ftw_yaml_scalar(ytitem1, "test_id");
+                        if (sval == NULL) {
+                            free(test);
+                            ftwtestcollection_free(collection);
+                            return NULL;
+                        }
+                        test->test_id = atoi(sval);
                         ytitem1 = NULL;
                         int test_need = 0;
                         if (rule_id == 0 || rule_id == collection->rule_id) {
@@ -651,24 +750,42 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
                                             if (yaml_item_get_value_by_key(ystage, (const char *)"input", &ytitem2) == YAML_KEYSEARCH_FOUND) {
                                                 stage->input = ftwinput_new(ytitem2);
                                                 if (stage->input == NULL) {
-                                                    puts("Memory allocation error");
+                                                    puts("Invalid input section");
                                                     return NULL;
                                                 }
                                                 ytitem2      = NULL;
                                             }
                                             else {
-                                                printf("input not found\n");
+                                                // a stage can't be run without a request
+                                                printf("Key not exists: input\n");
+                                                return NULL;
                                             }
                                             if (yaml_item_get_value_by_key(ystage, (const char *)"output", &ytitem2) == YAML_KEYSEARCH_FOUND) {
                                                 stage->output = ftwoutput_new(ytitem2);
                                                 if (stage->output == NULL) {
-                                                    puts("Memory allocation error");
+                                                    puts("Invalid output section");
                                                     return NULL;
                                                 }
                                                 ytitem2       = NULL;
                                             }
+                                            else {
+                                                // no output section: use an empty one, then
+                                                // the stage is skipped with "No valid test output"
+                                                yaml_item_list ynolist;
+                                                yaml_item      ynooutput;
+                                                memset(&ynolist, 0, sizeof(ynolist));
+                                                memset(&ynooutput, 0, sizeof(ynooutput));
+                                                ynolist.type         = YAML_LISTTYPE_DICT;
+                                                ynooutput.type       = YAML_VALTYPE_DICT;
+                                                ynooutput.value.list = &ynolist;
+                                                stage->output = ftwoutput_new(&ynooutput);
+                                                if (stage->output == NULL) {
+                                                    puts("Memory allocation error");
+                                                    return NULL;
+                                                }
+                                            }
                                             test->stages_count++;
-                                            test->stages = realloc(test->stages, test->stages_count * sizeof(ftw_stage *));
+                                            test->stages = ftw_xrealloc(test->stages, test->stages_count * sizeof(ftw_stage *));
                                             test->stages[test->stages_count-1] = stage;
 
                                             // prepare the response based on the input
@@ -729,10 +846,17 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
                                                 timeinfo = gmtime(&timeraw);
                                                 stage->response->response_date = calloc(40, sizeof(char));
                                                 strftime(stage->response->response_date, 40, "%a, %d %b %Y %H:%M:%S GMT", timeinfo);
-                                                if (strcmp(stage->input->uri, "/reflect") == 0) {
+                                                // there is nothing to reflect without request body
+                                                if (strcmp(stage->input->uri, "/reflect") == 0 && stage->input->data != NULL) {
+                                                    // the request can be sent without Content-Type header
+                                                    const char * ctype = (stage->input->content_type != NULL) ? stage->input->content_type : "text/plain";
                                                     stage->response->response_body = (unsigned char*)strdup(stage->input->data);
+                                                    stage->response->response_content_type = (unsigned char *)strdup(ctype);
+                                                    if (stage->response->response_body == NULL || stage->response->response_content_type == NULL) {
+                                                        puts("Memory allocation error");
+                                                        return NULL;
+                                                    }
                                                     stage->response->response_len = strlen((char*)stage->response->response_body);
-                                                    stage->response->response_content_type = (unsigned char *)strdup(stage->input->content_type);
                                                 }
                                             }
                                         }
@@ -744,7 +868,7 @@ ftwtestcollection *ftwtestcollection_new(yaml_item * yroot, unsigned int rule_id
                                     return NULL;
                                 }
                                 // FIXME: Add stages
-                                collection->tests = realloc(collection->tests, sizeof(ftwtest *) * (collection->test_count + 1));
+                                collection->tests = ftw_xrealloc(collection->tests, sizeof(ftwtest *) * (collection->test_count + 1));
                                 collection->tests[collection->test_count++] = test;
                             }
                         }

@@ -59,6 +59,9 @@ void ftw_engine_cleanup_msc(void * modsec) {
 int ftw_engine_runtest_msc(ftw_engine * engine, char * title, ftw_stage *stage, int debug, int verbose) {
 
     int ret = FTW_TEST_FAIL;
+    // count of the passed and failed checks of the output section
+    int checks_passed = 0;
+    int checks_failed = 0;
 
     ModSecurityIntervention it;
     Transaction * transaction = msc_new_transaction(
@@ -82,11 +85,11 @@ int ftw_engine_runtest_msc(ftw_engine * engine, char * title, ftw_stage *stage, 
     if (verbose == 1) {
         printf("\033[35;46mVERBOSE\033[0m Connection data: source addr: 127.0.0.1, source port: 33333, dest addr: %s, dest port: %u\n", stage->input->dest_addr, stage->input->port);
     }
-    char version[10] = "1.1";
+    // the version is the part after the "HTTP/" prefix, whatever its length is
+    const char * version = "1.1";
     if (stage->input->version != NULL) {
         if (strlen(stage->input->version) > 5 && strncmp(stage->input->version, "HTTP/", 5) == 0) {
-            memset(version, 0, 10);
-            strncpy(version, stage->input->version + 5, strlen(stage->input->version) - 5);
+            version = stage->input->version + 5;
         }
     }
     msc_process_uri(transaction, stage->input->uri, stage->input->method, version);
@@ -130,8 +133,9 @@ int ftw_engine_runtest_msc(ftw_engine * engine, char * title, ftw_stage *stage, 
     }
 
     // phase 3
-    char response_len[10];
-    sprintf(response_len, "%lu", stage->response->response_len); 
+    // 10 bytes is not enough for the length of a body above 1 GB
+    char response_len[32];
+    snprintf(response_len, sizeof(response_len), "%lu", stage->response->response_len);
     msc_add_response_header(transaction, (const unsigned char *)"Date", (const unsigned char *)stage->response->response_date);
     VERBOSE("Add resp header: %s: %s\n", (const unsigned char *)"Date", (const unsigned char *)stage->response->response_date);
     msc_add_response_header(transaction, (const unsigned char *)"Server", (const unsigned char *)"Ftwrunner");
@@ -168,30 +172,32 @@ int ftw_engine_runtest_msc(ftw_engine * engine, char * title, ftw_stage *stage, 
 
     //logCbDump();
     char * log = NULL;
-    if (stage->output->log_contains != NULL) {
-        log = logContains(stage->output->log_contains, 0);
-        if (log != NULL) {
-            ret = FTW_TEST_PASS;
+    // an empty string means "not set", as in engine_runtest()
+    if (stage->output->log_contains != NULL && strlen(stage->output->log_contains) > 0) {
+        if (logContains(stage->output->log_contains, 0, &log) == 1) {
+            checks_passed++;
             if (debug == 1) {
                 printf("%s\n", log);
             }
             free(log);
         }
         else {
-            ret = FTW_TEST_FAIL;
+            checks_failed++;
             if (debug == 1) {
-                printf("Log no contains required pattern: '%s'\n", stage->output->log_contains);
+                char * epattern = logEscape(stage->output->log_contains);
+                printf("Log no contains required pattern: '%s'\n", epattern);
+                free(epattern);
             }
         }
     }
-    if (stage->output->no_log_contains != NULL) {
-        log = logContains(stage->output->no_log_contains, 1);
-        if (log == NULL) {
-            ret = FTW_TEST_PASS;
+    if (stage->output->no_log_contains != NULL && strlen(stage->output->no_log_contains) > 0) {
+        // an invalid pattern is a failure, not a missing log line
+        if (logContains(stage->output->no_log_contains, 1, &log) == 0) {
+            checks_passed++;
         }
         else {
-            ret = FTW_TEST_FAIL;
-            if (debug == 1) {
+            checks_failed++;
+            if (debug == 1 && log != NULL) {
                 printf("%s\n", log);
             }
             free(log);
@@ -202,16 +208,15 @@ int ftw_engine_runtest_msc(ftw_engine * engine, char * title, ftw_stage *stage, 
 
             char idsubj[50];
             sprintf(idsubj, "id \"%u\"", stage->output->log->expect_ids[i]);
-            log = logContains(idsubj, 0);
-            if (log != NULL) {
-                ret = FTW_TEST_PASS;
+            if (logContains(idsubj, 0, &log) == 1) {
+                checks_passed++;
                 if (debug == 1) {
                     printf("%s\n", log);
                 }
                 free(log);
             }
             else {
-                ret = FTW_TEST_FAIL;
+                checks_failed++;
                 if (debug == 1) {
                     printf("Log no contains required pattern: '%s'\n", idsubj);
                 }
@@ -223,13 +228,12 @@ int ftw_engine_runtest_msc(ftw_engine * engine, char * title, ftw_stage *stage, 
 
             char idsubj[50];
             sprintf(idsubj, "id \"%u\"", stage->output->log->no_expect_ids[i]);
-            log = logContains(idsubj, 1);
-            if (log == NULL) {
-                ret = FTW_TEST_PASS;
+            if (logContains(idsubj, 1, &log) == 0) {
+                checks_passed++;
             }
             else {
-                ret = FTW_TEST_FAIL;
-                if (debug == 1) {
+                checks_failed++;
+                if (debug == 1 && log != NULL) {
                     printf("%s\n", log);
                 }
                 free(log);
@@ -237,6 +241,12 @@ int ftw_engine_runtest_msc(ftw_engine * engine, char * title, ftw_stage *stage, 
         }
     }
 
+
+    // the stage passes only if all checks passed: the result of a check
+    // must not overwrite the failure of an earlier one
+    if (checks_failed == 0 && checks_passed > 0) {
+        ret = FTW_TEST_PASS;
+    }
 
     if (it.url != NULL) {
         free(it.url);

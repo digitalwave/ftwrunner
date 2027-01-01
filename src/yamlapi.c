@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <setjmp.h>
 
 char yaml_item_types[][50] = {
     "YAML_VALTYPE_NOT_SET",
@@ -52,9 +53,42 @@ char yaml_node_types[][50] = {
 
 static yaml_item *itemstack[MAXDEPTH];
 static unsigned int itemstackptr = 0;
+static unsigned long itemcount = 0;
+static unsigned long bytecount = 0;
 static yaml_item *curritem = NULL;
 
 static int print_level = 0;
+
+// set if the last parse_yaml() call could not open, load or process the file
+static int parse_error = 0;
+
+// parse_yaml_document() returns here if the document can't be processed
+static jmp_buf parse_jmp;
+
+// give up the current file: a limit was reached or an allocation failed
+// only the file is rejected, the caller can go on with the next one
+static void yaml_abort (const char *msg) __attribute__ ((noreturn));
+
+static void yaml_abort (const char *msg) {
+    fprintf (stderr, "%s\n", msg);
+    longjmp (parse_jmp, 1);
+}
+
+// copy a key or a scalar value
+// the copied bytes are counted and limited too: an aliased scalar is
+// copied again at every reference
+static char * yaml_strdup (const char *str) {
+    size_t len = strlen (str) + 1;
+    if (len > MAXBYTES || bytecount > MAXBYTES - len) {
+        yaml_abort ("Too much data in YAML file");
+    }
+    char *copy = strdup (str);
+    if (copy == NULL) {
+        yaml_abort ("Couldn't copy string");
+    }
+    bytecount += len;
+    return copy;
+}
 
 // CREATE FUNCTIONS
 //
@@ -64,6 +98,11 @@ yaml_item * yaml_item_create (yaml_valtype_t type) {
     if (itemstackptr >= MAXDEPTH) {
         return NULL;
     }
+    if (itemcount >= MAXITEMS) {
+        fputs ("Too many items in YAML file\n", stderr);
+        return NULL;
+    }
+    itemcount++;
     yaml_item *item = calloc (sizeof (yaml_item), 1);
     if (item == NULL) {
         return NULL;
@@ -92,6 +131,9 @@ yaml_item_list * yaml_item_list_init (yaml_listtype_t type) {
 void yaml_item_list_add_item (yaml_item * yval, yaml_item * value) {
     yaml_item **tlist;
     tlist = realloc (yval->value.list->list, (yval->value.list->length + 1) * sizeof (yaml_item *));
+    if (tlist == NULL) {
+        yaml_abort ("Couldn't extend list");
+    }
     tlist[yval->value.list->length++] = value;
     unsigned int length = yval->value.list->length;
     yval->value.list->list = tlist;
@@ -197,7 +239,8 @@ int yaml_item_has_key (const yaml_item * yval, const char *key) {
         return YAML_KEYSEARCH_NOT_DICT;
     }
     for (int i = 0; i < yval->value.list->length; i++) {
-        if (strcmp (yval->value.list->list[i]->name, key) == 0) {
+        // an item has no name if its key is not a scalar
+        if (yval->value.list->list[i]->name != NULL && strcmp (yval->value.list->list[i]->name, key) == 0) {
             return YAML_KEYSEARCH_FOUND;
         }
     }
@@ -210,7 +253,8 @@ int yaml_item_get_value_by_key (yaml_item * yval, const char *key, yaml_item ** 
         return YAML_KEYSEARCH_NOT_DICT;
     }
     for (int i = 0; i < yval->value.list->length; i++) {
-        if (strcmp (yval->value.list->list[i]->name, key) == 0) {
+        // an item has no name if its key is not a scalar
+        if (yval->value.list->list[i]->name != NULL && strcmp (yval->value.list->list[i]->name, key) == 0) {
             *item = yval->value.list->list[i];
             return YAML_KEYSEARCH_FOUND;
         }
@@ -255,10 +299,9 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
         case YAML_SCALAR_NODE:
             curritem = yaml_item_create (YAML_VALTYPE_STRING);
             if (curritem == NULL) {
-                fputs ("Couldn't create item\n", stderr);
-                exit (1);
+                yaml_abort ("Couldn't create item");
             }
-            curritem->value.sval = strdup ((const char *) node->data.scalar.value);
+            curritem->value.sval = yaml_strdup ((const char *) node->data.scalar.value);
             curritem->style = node->data.scalar.style;
             break;
         case YAML_SEQUENCE_NODE:
@@ -269,14 +312,12 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
             else {
                 curritem = yaml_item_create (YAML_VALTYPE_LIST);
                 if (curritem == NULL) {
-                    fputs ("Couldn't create item\n", stderr);
-                    exit (1);
+                    yaml_abort ("Couldn't create item");
                 }
             }
             curritem->value.list = yaml_item_list_init (YAML_LISTTYPE_LIST);
             if (curritem->value.list == NULL) {
-                fputs ("Couldn't create list\n", stderr);
-                exit (1);
+                yaml_abort ("Couldn't create list");
             }
             {
                 yaml_node_item_t *i_node;
@@ -297,14 +338,12 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
             else {
                 curritem = yaml_item_create (YAML_VALTYPE_DICT);
                 if (curritem == NULL) {
-                    fputs ("Couldn't create item\n", stderr);
-                    exit (1);
+                    yaml_abort ("Couldn't create item");
                 }
             }
             curritem->value.list = yaml_item_list_init (YAML_LISTTYPE_DICT);
             if (curritem->value.list == NULL) {
-                fputs ("Couldn't create list\n", stderr);
-                exit (1);
+                yaml_abort ("Couldn't create list");
             }
             {
                 yaml_node_pair_t *i_node_p;
@@ -313,26 +352,24 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
                     next_node = yaml_document_get_node (document, i_node_p->key);
                     curritem = yaml_item_create (YAML_VALTYPE_NOT_SET);
                     if (curritem == NULL) {
-                        fputs ("Couldn't create item\n", stderr);
-                        exit (1);
+                        yaml_abort ("Couldn't create item");
                     }
                     if (next_node) {
                         // set the key here
                         switch (next_node->type) {
                             case YAML_SCALAR_NODE:
-                                curritem->name = strdup ((const char *) next_node->data.scalar.value);
+                                curritem->name = yaml_strdup ((const char *) next_node->data.scalar.value);
                                 break;
                             case YAML_SEQUENCE_NODE:
                             case YAML_MAPPING_NODE:
                                 printf ("Unsupported key type: %s\n", yaml_item_types[next_node->type]);
                                 break;
                             default:
-                                curritem->name = strdup ("");
+                                curritem->name = yaml_strdup ("");
                         }
                     }
                     else {
-                        fputs ("Couldn't find next node\n", stderr);
-                        exit (1);
+                        yaml_abort ("Couldn't find next node");
                     }
                     next_node = yaml_document_get_node (document, i_node_p->value);
                     if (next_node) {
@@ -340,7 +377,7 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
                         switch (next_node->type) {
                             case YAML_SCALAR_NODE:
                                 curritem->type = YAML_VALTYPE_STRING;
-                                curritem->value.sval = strdup ((const char *) next_node->data.scalar.value);
+                                curritem->value.sval = yaml_strdup ((const char *) next_node->data.scalar.value);
                                 curritem->style = next_node->data.scalar.style;
                                 if (itemstackptr > 1) {
                                     yaml_item *parent = itemstack[itemstackptr - 2];
@@ -362,19 +399,18 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
                                 parse_yaml_node (document, next_node);
                                 break;
                             default:
-                                curritem->name = strdup ("");
+                                curritem->name = yaml_strdup ("");
                                 break;
                         }
                     }
                     else {
-                        exit (1);
+                        yaml_abort ("Couldn't find next node");
                     }
                 }
             }
             break;
         default:
-            fputs ("Unknown node type\n", stderr);
-            exit (1);
+            yaml_abort ("Unknown node type");
     }
 
     // implicit END NODE
@@ -392,8 +428,19 @@ void parse_yaml_node (yaml_document_t * document, yaml_node_t * node) {
     }
 }
 
-void parse_yaml_document (yaml_document_t * document) {
+// returns 0, or -1 if the document was given up; the partial tree is freed
+int parse_yaml_document (yaml_document_t * document) {
+    if (setjmp (parse_jmp) != 0) {
+        // the items on the stack are not added to their parents yet, and
+        // every other item is owned by one of them
+        while (itemstackptr > 0) {
+            yaml_item_free (itemstack[--itemstackptr]);
+        }
+        curritem = NULL;
+        return -1;
+    }
     parse_yaml_node (document, yaml_document_get_root_node (document));
+    return 0;
 }
 
 yaml_item * parse_yaml (const char *file_name) {
@@ -408,30 +455,49 @@ yaml_item * parse_yaml (const char *file_name) {
     }
 
     itemstackptr = 0;
+    itemcount = 0;
+    bytecount = 0;
     curritem = NULL;
+    parse_error = 0;
 
     // Handle the file
     if (fh == NULL) {
         fprintf(stderr, "Failed to open file: %s\n", file_name);
+        parse_error = 1;
         return NULL;
     }
 
     yaml_parser_set_input_file (&parser, fh);
 
     int yaml_done = 0;
+    int documents = 0;
     while (!yaml_done) {
         if (!yaml_parser_load (&parser, &document)) {
             fprintf (stderr, "Failed to load document in %s\n", file_name);
+            parse_error = 1;
             break;
         }
 
         yaml_done = (!yaml_document_get_root_node (&document));
 
         if (!yaml_done) {
-            parse_yaml_document (&document);
+            // only the first document is used: the root of a next one
+            // would be added to the first root as an item without name;
+            // the next ones are still loaded to see their syntax errors
+            if (documents == 0 && parse_yaml_document (&document) != 0) {
+                fprintf (stderr, "Failed to process document in %s\n", file_name);
+                parse_error = 1;
+                yaml_document_delete (&document);
+                break;
+            }
+            documents++;
         }
 
         yaml_document_delete (&document);
+    }
+
+    if (documents > 1) {
+        fprintf (stderr, "Warning: %d documents in a YAML file, only the first one is used\n", documents);
     }
 
     // Cleanup resources
@@ -439,4 +505,12 @@ yaml_item * parse_yaml (const char *file_name) {
     fclose (fh);
 
     return curritem;
+}
+
+// returns 1 if the last parse_yaml() call failed to open or load the file,
+// or gave it up because of a limit or a failed allocation;
+// an empty file is not an error, but parse_yaml() returns NULL for that too,
+// and a file with a syntax error can still give a partial tree
+int parse_yaml_error (void) {
+    return parse_error;
 }

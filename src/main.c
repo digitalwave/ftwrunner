@@ -61,7 +61,8 @@ int main(int argc, char **argv) {
 
     int  debug                = 0;
     int  verbose              = 0;
-    char c;
+    // getopt() returns int: with an unsigned char type the -1 is never seen
+    int  c;
     char *ftwconfig           = NULL;
     char *modsecurity_config  = NULL;
     char *ftwtest_root        = NULL;
@@ -75,6 +76,7 @@ int main(int argc, char **argv) {
     char     **tests          = NULL;
     unsigned   test_count     = 0;
     unsigned   failed_count   = 0;
+    unsigned   error_count    = 0;
 
     yaml_item *yroot = NULL;
     const char * errormsg = NULL;
@@ -117,9 +119,10 @@ strcpy(available_engines[engine_count++], "coraza");
                 verbose = 1;
                 break;
             case 'o':
-                overrides    = strdup(optarg); // cppcheck-suppress unreadVariable
+                overrides    = strdup(optarg);
+                break;
             case '?':
-                if (optopt == 'n' || optopt == 'm' || optopt == 'r' || optopt == 't' || optopt == 'f' || optopt == 'e') {
+                if (optopt == 'c' || optopt == 'o' || optopt == 'm' || optopt == 'r' || optopt == 't' || optopt == 'f' || optopt == 'e') {
                     fprintf (stderr, "Option -%c requires an argument.\n", optopt);
                 }
                 else if (isprint (optopt)) {
@@ -167,7 +170,12 @@ strcpy(available_engines[engine_count++], "coraza");
                         return EXIT_FAILURE;
                     }
                     for (i = 0; i < titem->value.list->length; i++) {
-                        test_whitelist[i] = strdup(titem->value.list->list[i]->value.sval);
+                        const yaml_item *witem = titem->value.list->list[i];
+                        if (witem->type != YAML_VALTYPE_STRING || witem->value.sval == NULL) {
+                            fprintf(stderr, "Error: test_whitelist items must be strings in %s!\n", overrides);
+                            return EXIT_FAILURE;
+                        }
+                        test_whitelist[i] = strdup(witem->value.sval);
                     }
                     qsort(test_whitelist, titem->value.list->length, sizeof(char *), walkcmp);
                     test_whitelist_count = titem->value.list->length;
@@ -212,7 +220,8 @@ strcpy(available_engines[engine_count++], "coraza");
                 modsecurity_config = strdup(titem->value.sval);
             }
         }
-        if (yaml_item_get_value_by_key(yroot, (const char *)"test_whitelist", &titem) == YAML_KEYSEARCH_FOUND && titem->type == YAML_VALTYPE_LIST) {
+        // the whitelist of the overrides file (-o) replaces the one in the config
+        if (test_whitelist == NULL && yaml_item_get_value_by_key(yroot, (const char *)"test_whitelist", &titem) == YAML_KEYSEARCH_FOUND && titem->type == YAML_VALTYPE_LIST) {
             int i;
             test_whitelist = calloc(titem->value.list->length+1, sizeof(char *));
             if (test_whitelist == NULL) {
@@ -220,7 +229,12 @@ strcpy(available_engines[engine_count++], "coraza");
                 return EXIT_FAILURE;
             }
             for (i = 0; i < titem->value.list->length; i++) {
-                test_whitelist[i] = strdup(titem->value.list->list[i]->value.sval);
+                const yaml_item *witem = titem->value.list->list[i];
+                if (witem->type != YAML_VALTYPE_STRING || witem->value.sval == NULL) {
+                    fprintf(stderr, "Error: test_whitelist items must be strings in %s!\n", ftwconfig);
+                    return EXIT_FAILURE;
+                }
+                test_whitelist[i] = strdup(witem->value.sval);
             }
             qsort(test_whitelist, titem->value.list->length, sizeof(char *), walkcmp);
             test_whitelist_count = titem->value.list->length;
@@ -238,7 +252,12 @@ strcpy(available_engines[engine_count++], "coraza");
     }
     // END read config, config options
 
+    // walkdir() extends the path in this buffer
     char rootdir[1024];
+    if (strlen(ftwtest_root) >= sizeof(rootdir)) {
+        fprintf(stderr, "Error: ftwtest_root is too long (max %zu characters)!\n", sizeof(rootdir) - 1);
+        return EXIT_FAILURE;
+    }
     strcpy(rootdir, ftwtest_root);
     walkdir(rootdir, &tests, &test_count);
 
@@ -257,6 +276,7 @@ strcpy(available_engines[engine_count++], "coraza");
         }
         if (errormsg != NULL) {
             fprintf(stderr, "ftwrunner init error: %s\n", errormsg);
+            error_count++;
             for(int i = 0; i < test_count; i++) {
                 free(tests[i]);
             }
@@ -265,14 +285,29 @@ strcpy(available_engines[engine_count++], "coraza");
             qsort(tests, test_count, sizeof(char *), walkcmp);
             for(int i = 0; i < test_count; i++) {
                 yaml_item *yrootsub = parse_yaml(tests[i]);
-                if (yrootsub == NULL) {
+                if (parse_yaml_error() != 0) {
+                    // a test file which can't be loaded must not be skipped silently
                     fprintf(stderr, "Error: failed to parse YAML file: %s\n", tests[i]);
+                    error_count++;
+                    if (yrootsub != NULL) {
+                        yaml_item_free(yrootsub);
+                    }
+                    free(tests[i]);
+                    continue;
+                }
+                if (yrootsub == NULL) {
+                    fprintf(stderr, "Warning: empty YAML file: %s\n", tests[i]);
+                    free(tests[i]);
                     continue;
                 }
                 ftwtestcollection * collection = ftwtestcollection_new(yrootsub, rule_test, rule_test_id);
                 if (collection == NULL) {
-                    fprintf(stderr, "Error parsing file %s! (Memory allocation error)\n", tests[i]);
-                    exit(EXIT_FAILURE);
+                    // count it and run the other files
+                    fprintf(stderr, "Error parsing file %s!\n", tests[i]);
+                    error_count++;
+                    yaml_item_free(yrootsub);
+                    free(tests[i]);
+                    continue;
                 }
                 if (collection->meta.enabled) {
                     for(int t = 0; t < collection->test_count; t++) {
@@ -305,6 +340,7 @@ strcpy(available_engines[engine_count++], "coraza");
     }
     else {
         printf("No tests found!\n");
+        error_count++;
     }
 
     FTW_FREE_STRING(ftwconfig);
@@ -312,5 +348,10 @@ strcpy(available_engines[engine_count++], "coraza");
     FTW_FREE_STRING(ftwtest_root);
     FTW_FREE_STRING(ftwengine);
     FTW_FREE_STRINGLIST(test_whitelist);
-    return failed_count;
+    if (error_count > 0) {
+        fprintf(stderr, "Errors: %u\n", error_count);
+    }
+    // the exit status is only 8 bits wide: the count of failed tests
+    // would be truncated, eg. 256 failed tests would give 0
+    return (failed_count > 0 || error_count > 0) ? EXIT_FAILURE : EXIT_SUCCESS;
 }
